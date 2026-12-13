@@ -13,7 +13,10 @@ use reinschrift::copier::{MoveTo, QueueCmd};
 
 use super::*;
 use crate::i18n::fmt;
-use crate::theme::{knob_bar, paint_icon, sparkline, total_bar, Icon, RED_BTN, YELLOW};
+use crate::theme::{
+    accent, copper_button, knob_bar, kupfer_active, on_accent, paint_icon, sparkline, total_bar,
+    Icon, RED_BTN, YELLOW,
+};
 
 /// Ancho de la ventana (el diseño usa ~464 px).
 pub(super) const WIN_W: f32 = 480.0;
@@ -94,7 +97,13 @@ fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Respon
         ),
     };
     let pt = ui.painter();
-    pt.rect_filled(rect, 5, bg);
+    let mut fg = fg;
+    if fill.is_some() && kupfer_active() {
+        copper_button(pt, rect, resp.hovered());
+        fg = on_accent();
+    } else {
+        pt.rect_filled(rect, 5, bg);
+    }
     if let Some(b) = border {
         pt.rect_stroke(rect, 5, Stroke::new(1.0, b), egui::StrokeKind::Inside);
     }
@@ -410,7 +419,7 @@ impl App {
                         if title_button(ui, self.t(K::Paste), None).clicked() {
                             self.paste_button();
                         }
-                        if title_button(ui, &format!("+  {}", self.t(K::NewShort)), Some(ACCENT))
+                        if title_button(ui, &format!("+  {}", self.t(K::NewShort)), Some(accent()))
                             .clicked()
                         {
                             self.open_new_copy(Vec::new());
@@ -461,7 +470,7 @@ impl App {
                                     job.append(
                                         &format!("{:.0}%", pc * 100.0),
                                         0.0,
-                                        fmt_of(11.5, ACCENT),
+                                        fmt_of(11.5, accent()),
                                     );
                                     job.append(" • ", 0.0, fmt_of(10.5, p.weak));
                                 }
@@ -676,7 +685,9 @@ impl App {
             ui.horizontal(|ui| {
                 let total = 300.0;
                 ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-                if title_button(ui, &format!("+  {}", self.t(K::NewCopy)), Some(ACCENT)).clicked() {
+                if title_button(ui, &format!("+  {}", self.t(K::NewCopy)), Some(accent()))
+                    .clicked()
+                {
                     self.open_new_copy(Vec::new());
                 }
                 if title_button(ui, self.t(K::LoadList), None).clicked() {
@@ -704,7 +715,7 @@ impl App {
                             Phase::Finished if v.errors => WARN,
                             Phase::Finished => OK,
                             Phase::Cancelled | Phase::Queued => p.weak,
-                            _ => ACCENT,
+                            _ => accent(),
                         };
                         let drive = if v.dest_label.is_empty() {
                             v.title.clone()
@@ -833,12 +844,12 @@ impl App {
         let p = palette(ui.visuals().dark_mode);
         let done = matches!(v.phase, Phase::Finished | Phase::Cancelled);
         let active = v.phase == Phase::Copying && !v.paused;
-        let accent = match v.phase {
+        let bar_color = match v.phase {
             Phase::Finished if v.errors => WARN,
             Phase::Finished => OK,
             Phase::Cancelled => p.weak,
             _ if v.paused => YELLOW,
-            _ => ACCENT,
+            _ => accent(),
         };
         let file_frac = if v.file_size > 0 {
             (v.file_done as f64 / v.file_size as f64).clamp(0.0, 1.0) as f32
@@ -858,7 +869,7 @@ impl App {
                     p.card_stroke
                 },
             ))
-            .corner_radius(12)
+            .corner_radius(if kupfer_active() { 16 } else { 12 })
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -917,7 +928,7 @@ impl App {
                             .truncate(),
                     );
                 }
-                knob_bar(ui, file_frac, accent, p.track, active);
+                knob_bar(ui, file_frac, bar_color, p.track, active);
 
                 // --- bloque 2: progreso total
                 let r = ui.max_rect();
@@ -940,7 +951,7 @@ impl App {
                             RichText::new(format!("{:.0}%", v.frac * 100.0))
                                 .size(10.5)
                                 .strong()
-                                .color(ACCENT),
+                                .color(accent()),
                         );
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             let counter = if done {
@@ -1010,7 +1021,7 @@ impl App {
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     let dot = match v.phase {
-                        Phase::Copying if !v.paused => ACCENT,
+                        Phase::Copying if !v.paused => accent(),
                         Phase::Copying => YELLOW,
                         _ => p.weak,
                     };
@@ -1021,7 +1032,7 @@ impl App {
                             ui.allocate_exact_size(egui::vec2(126.0, 20.0), Sense::hover());
                         let n = v.speed_hist.len();
                         let tail = &v.speed_hist[n.saturating_sub(60)..];
-                        sparkline(ui.painter(), rect, tail, ACCENT);
+                        sparkline(ui.painter(), rect, tail, accent());
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             let txt = match v.phase {
                                 Phase::Copying if v.paused => self.t(K::PhasePaused).to_string(),
@@ -1198,7 +1209,7 @@ impl App {
                                     egui::pos2(rect.max.x, rect.max.y),
                                 ),
                                 1,
-                                ACCENT,
+                                accent(),
                             );
                         }
                         if resp.clicked() {
@@ -1313,7 +1324,7 @@ impl App {
                             Stroke::new(1.0, p.card_stroke),
                         );
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Plus, tip(K::AddFile), Some(ACCENT), editing)
+                            if icon_box(ui, Icon::Plus, tip(K::AddFile), Some(accent()), editing)
                                 .clicked()
                             {
                                 let sources = shell::pick_files();
@@ -1454,7 +1465,7 @@ impl App {
                         ui.allocate_exact_size(egui::vec2(width, row_h), Sense::click());
                     if selected {
                         ui.painter()
-                            .rect_filled(rect, 0, ACCENT.gamma_multiply(0.20));
+                            .rect_filled(rect, 0, accent().gamma_multiply(0.20));
                     } else if resp.hovered() {
                         ui.painter()
                             .rect_filled(rect, 0, p.elevated.gamma_multiply(0.6));
@@ -1466,7 +1477,7 @@ impl App {
                         );
                     }
                     let (status, scol) = if idx == 0 && v.phase == Phase::Copying {
-                        (self.t(K::PhaseCopying).to_string(), ACCENT)
+                        (self.t(K::PhaseCopying).to_string(), accent())
                     } else if it.held {
                         (self.t(K::PhasePaused).to_string(), YELLOW)
                     } else {
@@ -1825,7 +1836,7 @@ impl App {
                             RichText::new(speed_str(avg))
                                 .size(10.5)
                                 .strong()
-                                .color(ACCENT),
+                                .color(accent()),
                         );
                         ui.label(
                             RichText::new(format!("{}:", self.t(K::GraphAvg)))
@@ -1872,7 +1883,7 @@ impl App {
                     ui.painter(),
                     rect.shrink(4.0),
                     &v.speed_hist[n.saturating_sub(60)..],
-                    ACCENT,
+                    accent(),
                 );
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("-30s").size(9.5).color(p.weak));

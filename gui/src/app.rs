@@ -16,7 +16,7 @@ use crate::i18n::{fill, Lang, K};
 use crate::job::*;
 use crate::settings::{EndAction, Settings, ThemePref};
 use crate::sysinfo::SysInfo;
-use crate::theme::{self, palette, ACCENT, DANGER, OK, WARN};
+use crate::theme::{self, accent, palette, DANGER, OK, WARN};
 use crate::tray::{Tray, TrayEvent};
 use crate::{paths, shell};
 use reinschrift::usb::UsbMode;
@@ -214,7 +214,8 @@ fn age_str(age: Option<i64>) -> String {
 }
 
 fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(ACCENT))
+    let label = RichText::new(text).color(theme::on_accent()).strong();
+    ui.add(egui::Button::new(label).fill(accent()))
 }
 
 fn danger_button(ui: &mut Ui, text: &str) -> egui::Response {
@@ -671,8 +672,8 @@ impl App {
         let mut paste = false;
         let mut clear = false;
         egui::Frame::new()
-            .fill(ACCENT.linear_multiply(0.15))
-            .stroke(Stroke::new(1.0, ACCENT.linear_multiply(0.6)))
+            .fill(accent().linear_multiply(0.15))
+            .stroke(Stroke::new(1.0, accent().linear_multiply(0.6)))
             .corner_radius(10)
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -732,7 +733,7 @@ impl App {
             Ok(()) => fill(self.t(K::ToastSaved), &path.to_string_lossy()),
             Err(e) => fill(self.t(K::ToastFail), &e.to_string()),
         };
-        self.toast(msg, ACCENT);
+        self.toast(msg, accent());
     }
 
     fn prompt_ui(&mut self, ui: &mut Ui, v: &View, prompt: &Prompt) {
@@ -1006,7 +1007,7 @@ impl App {
                                     .color(Color32::WHITE)
                                     .strong(),
                             )
-                            .fill(ACCENT),
+                            .fill(accent()),
                         )
                         .clicked()
                     {
@@ -1123,6 +1124,11 @@ impl App {
                                         &mut d.theme,
                                         ThemePref::Compact,
                                         K::ThemeCompact.tr(lang),
+                                    );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Kupfer,
+                                        K::ThemeKupfer.tr(lang),
                                     );
                                 });
                                 ui.end_row();
@@ -1581,8 +1587,13 @@ impl App {
                 egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay"));
             let painter = ctx.layer_painter(layer);
             let rect = ctx.content_rect().shrink(10.0);
-            painter.rect_filled(rect, 16, ACCENT.linear_multiply(0.22));
-            painter.rect_stroke(rect, 16, Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+            painter.rect_filled(rect, 16, accent().linear_multiply(0.22));
+            painter.rect_stroke(
+                rect,
+                16,
+                Stroke::new(2.0, accent()),
+                egui::StrokeKind::Inside,
+            );
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -1635,7 +1646,7 @@ impl App {
         ctx.layer_painter(top).rect_stroke(
             rect.shrink(0.5),
             detail::WIN_R_PUB,
-            Stroke::new(1.0, p.card_stroke),
+            Stroke::new(1.0, theme::window_border(p.card_stroke)),
             egui::StrokeKind::Inside,
         );
     }

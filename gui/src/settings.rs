@@ -15,6 +15,8 @@ pub enum ThemePref {
     System,
     /// Tema "Compacto": paleta y medidas de la interfaz compacta.
     Compact,
+    /// Tema "KupferUI": carbón satinado y cobre.
+    Kupfer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +76,7 @@ impl Settings {
             Some("system") => ThemePref::System,
             Some("compact") => ThemePref::Compact,
             Some("dark") => ThemePref::Dark,
+            Some("kupfer") => ThemePref::Kupfer,
             _ => d.theme,
         };
         let end_action = match cfg.extra.get("Gui.EndAction").map(String::as_str) {
@@ -129,6 +132,7 @@ impl Settings {
                 ThemePref::Light => "light",
                 ThemePref::System => "system",
                 ThemePref::Compact => "compact",
+                ThemePref::Kupfer => "kupfer",
             }
             .into(),
         );
@@ -181,6 +185,9 @@ mod tests {
         s.theme = ThemePref::Compact;
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path).theme, ThemePref::Compact);
+        s.theme = ThemePref::Kupfer;
+        s.save_to(&path).unwrap();
+        assert_eq!(Settings::load_from(&path).theme, ThemePref::Kupfer);
         assert_eq!(back.max_parallel, 3);
         assert_eq!(back.end_action, EndAction::Keep);
         assert!(!back.keep_in_tray);

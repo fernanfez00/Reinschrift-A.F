@@ -17,6 +17,87 @@ pub const DANGER: Color32 = Color32::from_rgb(239, 68, 68);
 /// Acento del tema "Compacto" (`#eb6b3b`).
 const COMPACT_ACCENT: Color32 = Color32::from_rgb(235, 107, 59);
 
+// Tema "KupferUI": carbón satinado y cobre, con un toque cian.
+const COPPER_200: Color32 = Color32::from_rgb(0xf4, 0xd8, 0xc4);
+const COPPER_300: Color32 = Color32::from_rgb(0xe8, 0xbc, 0x9f);
+const COPPER_400: Color32 = Color32::from_rgb(0xd9, 0x9b, 0x74);
+const COPPER_500: Color32 = Color32::from_rgb(0xc5, 0x7f, 0x54);
+const COPPER_600: Color32 = Color32::from_rgb(0xa4, 0x62, 0x3b);
+const CYAN: Color32 = Color32::from_rgb(0x38, 0xbd, 0xf8);
+const INK: Color32 = Color32::from_rgb(0x12, 0x14, 0x17);
+
+/// `true` mientras el tema "KupferUI" está activo (usa las medidas del compacto).
+static KUPFER: AtomicBool = AtomicBool::new(false);
+
+pub fn kupfer_active() -> bool {
+    KUPFER.load(Ordering::Relaxed)
+}
+
+/// Color de acento del tema activo.
+pub fn accent() -> Color32 {
+    if kupfer_active() { COPPER_400 } else { ACCENT }
+}
+
+/// Color del texto sobre un botón relleno con el acento.
+pub fn on_accent() -> Color32 {
+    if kupfer_active() { INK } else { Color32::WHITE }
+}
+
+/// Borde de la ventana sin marco del sistema.
+pub fn window_border(default: Color32) -> Color32 {
+    if kupfer_active() {
+        Color32::from_rgba_unmultiplied(0xd9, 0x9b, 0x74, 80)
+    } else {
+        default
+    }
+}
+
+/// Botón principal de KupferUI: cobre satinado en degradado.
+pub fn copper_button(p: &Painter, rect: Rect, hovered: bool) {
+    let light = |c: Color32| if hovered { c.gamma_multiply(1.08) } else { c };
+    let stops = [
+        (0.0, light(COPPER_300)),
+        (0.55, light(COPPER_500)),
+        (1.0, light(COPPER_600)),
+    ];
+    gradient_bar(p, rect, 7.0, stops);
+}
+
+/// Rectángulo de extremos redondeados con un degradado horizontal de tres paradas.
+fn gradient_bar(p: &Painter, rect: Rect, radius: f32, stops: [(f32, Color32); 3]) {
+    let r = radius.min(rect.width() / 2.0);
+    let corner = r.round() as u8;
+    let left = CornerRadius {
+        nw: corner,
+        sw: corner,
+        ne: 0,
+        se: 0,
+    };
+    let right = CornerRadius {
+        nw: 0,
+        sw: 0,
+        ne: corner,
+        se: corner,
+    };
+    let cap = egui::vec2(r, rect.height());
+    p.rect_filled(Rect::from_min_size(rect.min, cap), left, stops[0].1);
+    let end = Pos2::new(rect.max.x - r, rect.min.y);
+    p.rect_filled(Rect::from_min_size(end, cap), right, stops[2].1);
+    let x0 = rect.min.x + r;
+    let w = (rect.width() - 2.0 * r).max(0.0);
+    let mut mesh = egui::Mesh::default();
+    for (at, color) in stops {
+        mesh.colored_vertex(Pos2::new(x0 + w * at, rect.min.y), color);
+        mesh.colored_vertex(Pos2::new(x0 + w * at, rect.max.y), color);
+    }
+    for k in 0..2u32 {
+        let b = k * 2;
+        mesh.add_triangle(b, b + 1, b + 2);
+        mesh.add_triangle(b + 1, b + 3, b + 2);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
 /// `true` mientras el tema "Compacto" está activo. Usa la variante oscura de egui, pero con la
 /// paleta y las medidas de la interfaz compacta.
 static COMPACT: AtomicBool = AtomicBool::new(false);
@@ -41,7 +122,20 @@ pub struct Palette {
 }
 
 pub fn palette(dark: bool) -> Palette {
-    if dark && compact_active() {
+    if dark && kupfer_active() {
+        // paleta de KupferUI: superficies obsidiana y bordes de cobre tenue
+        Palette {
+            bg: Color32::from_rgb(0x17, 0x1a, 0x20),
+            card: Color32::from_rgb(0x13, 0x16, 0x1b),
+            elevated: Color32::from_rgb(0x21, 0x26, 0x2d),
+            drawer: Color32::from_rgb(0x14, 0x17, 0x1c),
+            footer: Color32::from_rgb(0x16, 0x19, 0x1e),
+            card_stroke: Color32::from_rgb(0x37, 0x2f, 0x2d),
+            text: Color32::from_rgb(0xe5, 0xe7, 0xeb),
+            weak: Color32::from_rgb(0x94, 0xa3, 0xb8),
+            track: Color32::from_rgb(0x21, 0x26, 0x2d),
+        }
+    } else if dark && compact_active() {
         // paleta del diseño HTML: --bg-window, --bg-card, --bg-elevated, --border-subtle...
         Palette {
             bg: Color32::from_rgb(0x18, 0x1a, 0x1f),
@@ -84,7 +178,11 @@ pub fn palette(dark: bool) -> Palette {
 fn visuals(dark: bool) -> egui::Visuals {
     let p = palette(dark);
     let compact = dark && compact_active();
-    let accent = if compact { COMPACT_ACCENT } else { ACCENT };
+    let accent = if compact && !kupfer_active() {
+        COMPACT_ACCENT
+    } else {
+        accent()
+    };
     let mut v = if dark {
         egui::Visuals::dark()
     } else {
@@ -136,7 +234,20 @@ fn visuals(dark: bool) -> egui::Visuals {
         Color32::from_rgb(220, 227, 240)
     };
     v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
-    let active = if compact { accent } else { ACCENT_DARK };
+    if dark && kupfer_active() {
+        v.extreme_bg_color = Color32::from_rgb(0x10, 0x12, 0x15);
+        v.widgets.inactive.bg_fill = p.elevated;
+        v.widgets.inactive.weak_bg_fill = p.elevated;
+        v.widgets.hovered.bg_fill = Color32::from_rgb(0x2c, 0x32, 0x3b);
+        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
+    }
+    let active = if kupfer_active() {
+        COPPER_600
+    } else if compact {
+        accent
+    } else {
+        ACCENT_DARK
+    };
     v.widgets.active.bg_fill = active;
     v.widgets.active.weak_bg_fill = active;
     v
@@ -144,12 +255,13 @@ fn visuals(dark: bool) -> egui::Visuals {
 
 /// Aplica el tema elegido y el estilo general.
 pub fn apply(ctx: &egui::Context, pref: ThemePref) {
-    let compact = pref == ThemePref::Compact;
+    let compact = matches!(pref, ThemePref::Compact | ThemePref::Kupfer);
     COMPACT.store(compact, Ordering::Relaxed);
+    KUPFER.store(pref == ThemePref::Kupfer, Ordering::Relaxed);
     ctx.set_visuals_of(Theme::Dark, visuals(true));
     ctx.set_visuals_of(Theme::Light, visuals(false));
     ctx.set_theme(match pref {
-        ThemePref::Dark | ThemePref::Compact => egui::ThemePreference::Dark,
+        ThemePref::Dark | ThemePref::Compact | ThemePref::Kupfer => egui::ThemePreference::Dark,
         ThemePref::Light => egui::ThemePreference::Light,
         ThemePref::System => egui::ThemePreference::System,
     });
@@ -237,7 +349,14 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
     let frac = frac.clamp(0.0, 1.0);
     let w = bar.width() * frac;
     let fill = Rect::from_min_size(bar.min, egui::vec2(w.max(h), h));
-    p.rect_filled(fill, 3, color);
+    // en KupferUI la barra activa lleva degradado de cobre
+    let copper = kupfer_active() && color == accent();
+    if copper {
+        let stops = [(0.0, COPPER_600), (0.5, COPPER_400), (1.0, COPPER_200)];
+        gradient_bar(p, fill, 3.0, stops);
+    } else {
+        p.rect_filled(fill, 3, color);
+    }
     let t = ui.input(|i| i.time) as f32;
     let a = if pulse {
         0.9 + 0.1 * (t * std::f32::consts::TAU / 1.8).sin()
@@ -253,6 +372,7 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
         color.g().saturating_add(32),
         color.b().saturating_add(32),
     );
+    let inner = if copper { COPPER_300 } else { inner };
     p.circle_filled(c, 5.0, inner);
     p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(205)));
 }
@@ -268,9 +388,15 @@ pub fn total_bar(ui: &mut Ui, frac: f32, track: Color32) {
     if w <= 0.0 {
         return;
     }
-    let c0 = Color32::from_rgb(0xd9, 0x5b, 0x2b);
-    let c1 = Color32::from_rgb(0xeb, 0x6b, 0x3b);
-    let c2 = Color32::from_rgb(0xea, 0xb3, 0x46);
+    let (c0, c1, c2) = if kupfer_active() {
+        (COPPER_500, COPPER_300, CYAN)
+    } else {
+        (
+            Color32::from_rgb(0xd9, 0x5b, 0x2b),
+            Color32::from_rgb(0xeb, 0x6b, 0x3b),
+            Color32::from_rgb(0xea, 0xb3, 0x46),
+        )
+    };
     let x0 = rect.min.x;
     let (y0, y1) = (rect.min.y, rect.max.y);
     // tres paradas: 0 %, 65 %, 100 % del relleno
