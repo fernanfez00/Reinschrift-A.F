@@ -704,9 +704,7 @@ impl JobManager {
     pub fn add_or_merge(&mut self, spec: JobSpec, cfg: &Config) -> Added {
         if spec.list_file.is_none() {
             if let Some(j) = self.jobs.iter_mut().find(|j| {
-                j.spec.list_file.is_none()
-                    && same_volume(&j.spec.dest, &spec.dest)
-                    && !is_done(j)
+                j.spec.list_file.is_none() && same_volume(&j.spec.dest, &spec.dest) && !is_done(j)
             }) {
                 let same_job_settings =
                     j.spec.is_move == spec.is_move && same_dest(&j.spec.dest, &spec.dest);
