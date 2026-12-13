@@ -14,17 +14,17 @@ use reinschrift::copier::{MoveTo, QueueCmd};
 use super::*;
 use crate::i18n::fmt;
 use crate::theme::{
-    accent, copper_button, knob_bar, kupfer_active, on_accent, paint_icon, sparkline, total_bar,
-    Icon, RED_BTN, YELLOW,
+    accent, amber, coral_btn, copper_button, gradient_active, knob_bar, on_accent, paint_icon,
+    round_cards, sparkline, tab_underline, total_bar, Icon,
 };
 
-/// Ancho de la ventana (el diseño usa ~464 px).
-pub(super) const WIN_W: f32 = 480.0;
 /// Alto de la barra de título y de la barra de estado.
 const TITLE_H: f32 = 38.0;
 const FOOTER_H: f32 = 23.0;
-/// Alto del contenido de las pestañas del cajón.
-const DRAWER_H: f32 = 214.0;
+/// Alto del contenido de las pestañas del cajón (más bajo en Cosmos para la proporción 580×490).
+fn drawer_h() -> f32 {
+    crate::theme::drawer_h()
+}
 /// Radio de las esquinas de la ventana sin marco del sistema.
 const WIN_R: u8 = 12;
 pub(super) const WIN_R_PUB: u8 = WIN_R;
@@ -98,7 +98,7 @@ fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Respon
     };
     let pt = ui.painter();
     let mut fg = fg;
-    if fill.is_some() && kupfer_active() {
+    if fill.is_some() && gradient_active() {
         copper_button(pt, rect, resp.hovered());
         fg = on_accent();
     } else {
@@ -454,7 +454,7 @@ impl App {
                                             egui::Align2::CENTER_CENTER,
                                             t,
                                             egui::FontId::proportional(9.0),
-                                            YELLOW,
+                                            amber(),
                                         );
                                     }
                                 });
@@ -620,9 +620,9 @@ impl App {
 
         if views.is_empty() {
             egui::Frame::new()
-                .inner_margin(Margin::same(10))
+                .inner_margin(Margin::same(crate::theme::pad()))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    ui.spacing_mut().item_spacing = egui::vec2(crate::theme::gap(), crate::theme::gap());
                     self.staged_banner(ui);
                     self.empty_state(ui);
                 });
@@ -642,9 +642,9 @@ impl App {
         let mut actions = Vec::new();
 
         egui::Frame::new()
-            .inner_margin(Margin::same(10))
+            .inner_margin(Margin::same(crate::theme::pad()))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                ui.spacing_mut().item_spacing = egui::vec2(crate::theme::gap(), crate::theme::gap());
                 if views.len() > 1 {
                     self.job_strip(ui, &views);
                 }
@@ -847,7 +847,7 @@ impl App {
             Phase::Finished if v.errors => WARN,
             Phase::Finished => OK,
             Phase::Cancelled => p.weak,
-            _ if v.paused => YELLOW,
+            _ if v.paused => amber(),
             _ => accent(),
         };
         let file_frac = if v.file_size > 0 {
@@ -868,8 +868,8 @@ impl App {
                     p.card_stroke
                 },
             ))
-            .corner_radius(if kupfer_active() { 16 } else { 12 })
-            .inner_margin(Margin::same(10))
+            .corner_radius(if round_cards() { 16 } else { 12 })
+            .inner_margin(Margin::same(crate::theme::pad()))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
@@ -1021,7 +1021,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let dot = match v.phase {
                         Phase::Copying if !v.paused => accent(),
-                        Phase::Copying => YELLOW,
+                        Phase::Copying => amber(),
                         _ => p.weak,
                     };
                     let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
@@ -1092,7 +1092,7 @@ impl App {
                     ui,
                     icon,
                     label,
-                    YELLOW,
+                    amber(),
                     Color32::from_rgb(0x18, 0x1a, 0x1f),
                     None,
                     copying,
@@ -1118,7 +1118,7 @@ impl App {
                     ui,
                     Icon::Cross,
                     self.t(K::Cancel),
-                    RED_BTN,
+                    coral_btn(),
                     Color32::WHITE,
                     None,
                     true,
@@ -1208,7 +1208,7 @@ impl App {
                                     egui::pos2(rect.max.x, rect.max.y),
                                 ),
                                 1,
-                                accent(),
+                                tab_underline(),
                             );
                         }
                         if resp.clicked() {
@@ -1233,7 +1233,7 @@ impl App {
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_height(DRAWER_H - 16.0);
+                ui.set_height(drawer_h() - 16.0);
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
                 match tab {
                     DetailTab::CopyList => self.tab_copy_list(ui, v),
@@ -1387,7 +1387,7 @@ impl App {
                 .inner_margin(Margin::ZERO)
                 .show(ui, |ui| {
                     ui.set_width(table_w - 2.0);
-                    ui.set_height(DRAWER_H - 18.0);
+                    ui.set_height(drawer_h() - 18.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                         self.pending_table(ui, v, table_w - 2.0);
@@ -1441,7 +1441,7 @@ impl App {
             Stroke::new(1.0, p.card_stroke),
         );
 
-        let body_h = DRAWER_H - 18.0 - 22.0 - 20.0;
+        let body_h = drawer_h() - 18.0 - 22.0 - 20.0;
         let modifiers = ui.input(|i| i.modifiers);
         let order: Vec<u64> = v.pending.iter().map(|i| i.id).collect();
         let mut clicked: Option<u64> = None;
@@ -1478,7 +1478,7 @@ impl App {
                     let (status, scol) = if idx == 0 && v.phase == Phase::Copying {
                         (self.t(K::PhaseCopying).to_string(), accent())
                     } else if it.held {
-                        (self.t(K::PhasePaused).to_string(), YELLOW)
+                        (self.t(K::PhasePaused).to_string(), amber())
                     } else {
                         (self.t(K::StatusWaiting).to_string(), p.weak)
                     };
@@ -1584,7 +1584,7 @@ impl App {
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_height(DRAWER_H - 16.0 - 22.0);
+                ui.set_height(drawer_h() - 16.0 - 22.0);
                 if v.log.is_empty() {
                     ui.add_space(28.0);
                     ui.vertical_centered(|ui| {
@@ -1610,7 +1610,7 @@ impl App {
                     });
                 } else {
                     egui::ScrollArea::vertical()
-                        .max_height(DRAWER_H - 16.0 - 22.0 - 30.0)
+                        .max_height(drawer_h() - 16.0 - 22.0 - 30.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             for e in &v.log {
@@ -1692,7 +1692,7 @@ impl App {
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_height(DRAWER_H - 16.0 - 2.0);
+                ui.set_height(drawer_h() - 16.0 - 2.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .id_salt(("opt_scroll", v.id))
@@ -1823,7 +1823,7 @@ impl App {
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_height(DRAWER_H - 16.0 - 2.0);
+                ui.set_height(drawer_h() - 16.0 - 2.0);
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(self.t(K::GraphTitle))
@@ -1851,7 +1851,7 @@ impl App {
                         );
                     });
                 });
-                let h = DRAWER_H - 16.0 - 2.0 - 20.0 - 34.0;
+                let h = drawer_h() - 16.0 - 2.0 - 20.0 - 34.0;
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
                 let pt = ui.painter();

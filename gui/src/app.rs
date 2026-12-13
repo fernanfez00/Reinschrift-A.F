@@ -1130,6 +1130,11 @@ impl App {
                                         ThemePref::Kupfer,
                                         K::ThemeKupfer.tr(lang),
                                     );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Nebula,
+                                        K::ThemeCosmos.tr(lang),
+                                    );
                                 });
                                 ui.end_row();
 
@@ -1566,14 +1571,26 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 for t in self.toasts.iter().rev().take(4) {
+                    // Cosmos: avisos como píldora esmeralda flotante (salvo errores y advertencias)
+                    let pill = theme::nebula_active() && t.color != DANGER && t.color != WARN;
+                    let (fill, stroke, radius, ink) = if pill {
+                        (
+                            Color32::from_rgb(0x11, 0x5e, 0x45),
+                            Color32::from_rgb(0x34, 0xd3, 0x99),
+                            18,
+                            Color32::from_rgb(0xe8, 0xff, 0xf4),
+                        )
+                    } else {
+                        (p.card, t.color, 10, p.text)
+                    };
                     egui::Frame::new()
-                        .fill(p.card)
-                        .stroke(Stroke::new(1.0, t.color))
-                        .corner_radius(10)
+                        .fill(fill)
+                        .stroke(Stroke::new(1.0, stroke))
+                        .corner_radius(radius)
                         .inner_margin(Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.set_max_width(360.0);
-                            ui.label(RichText::new(&t.text).size(11.5).color(p.text));
+                            ui.label(RichText::new(&t.text).size(11.5).color(ink));
                         });
                 }
             });
@@ -1618,13 +1635,14 @@ impl App {
     /// mientras hay un diálogo abierto.
     fn fit_window(&mut self, ctx: &egui::Context) {
         let chrome = detail::TITLE_H_PUB + detail::FOOTER_H_PUB;
-        let base_h = (chrome + self.content_h + 5.0).max(120.0);
-        let mut want = egui::vec2(detail::WIN_W, base_h.ceil());
+        let base_h = theme::clamp_height((chrome + self.content_h + 5.0).max(120.0));
+        let win_w = theme::win_w();
+        let mut want = egui::vec2(win_w, base_h.ceil());
         if self.settings_dlg.is_some() {
             // tamaño del diálogo de configuración de Reinschrift A.F. (607×394) más el título
             want = want.max(egui::vec2(607.0, 440.0));
         } else if self.new_copy.is_some() || self.show_about || self.confirm_exit {
-            want = want.max(egui::vec2(detail::WIN_W, 440.0));
+            want = want.max(egui::vec2(win_w, 440.0));
         }
         if let Some(prev) = self.applied_size {
             if (prev.x - want.x).abs() < 1.0 && (prev.y - want.y).abs() < 2.0 {
@@ -1670,7 +1688,11 @@ impl eframe::App for App {
         if self.custom_frame() {
             [0.0, 0.0, 0.0, 0.0] // ventana transparente: las esquinas las redondea el diseño
         } else {
-            let c = palette(true).bg;
+            let c = if theme::nebula_active() {
+                theme::backdrop_base()
+            } else {
+                palette(true).bg
+            };
             [
                 c.r() as f32 / 255.0,
                 c.g() as f32 / 255.0,
@@ -1694,6 +1716,14 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
         self.paint_window_frame(&ctx);
+        if theme::nebula_active() {
+            let radius = if self.custom_frame() {
+                detail::WIN_R_PUB
+            } else {
+                0
+            };
+            theme::paint_backdrop(ui.painter(), ctx.content_rect(), radius);
+        }
 
         self.header(ui);
         self.footer(ui);

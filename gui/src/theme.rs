@@ -26,8 +26,114 @@ const COPPER_600: Color32 = Color32::from_rgb(0xa4, 0x62, 0x3b);
 const CYAN: Color32 = Color32::from_rgb(0x38, 0xbd, 0xf8);
 const INK: Color32 = Color32::from_rgb(0x12, 0x14, 0x17);
 
+// Tema "Cosmos": nebulosa índigo de medianoche con dorado estelar y cian nebular.
+const GOLD: Color32 = Color32::from_rgb(0xf5, 0xc2, 0x6b);
+const GOLD_LIGHT: Color32 = Color32::from_rgb(0xff, 0xe2, 0xa6);
+const GOLD_DEEP: Color32 = Color32::from_rgb(0xc9, 0x93, 0x3c);
+const COSMOS_INK: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x1f);
+const COSMOS_BASE: Color32 = Color32::from_rgb(0x06, 0x08, 0x11);
+const CORAL: Color32 = Color32::from_rgb(0xee, 0x5d, 0x5b);
+const VIOLET: Color32 = Color32::from_rgb(0x7c, 0x6c, 0xff);
+
 /// `true` mientras el tema "KupferUI" está activo (usa las medidas del compacto).
 static KUPFER: AtomicBool = AtomicBool::new(false);
+
+/// `true` mientras el tema "Cosmos" está activo (también usa las medidas del compacto).
+static NEBULA: AtomicBool = AtomicBool::new(false);
+
+pub fn nebula_active() -> bool {
+    NEBULA.load(Ordering::Relaxed)
+}
+
+/// Ancho de la ventana: Cosmos sigue la proporción de TeraCopy/SuperCopier (≈580 px).
+pub fn win_w() -> f32 {
+    if nebula_active() {
+        580.0
+    } else {
+        480.0
+    }
+}
+
+/// Alto del contenido de las pestañas del cajón (Cosmos: ventana expandida de ≈580×490).
+pub fn drawer_h() -> f32 {
+    if nebula_active() {
+        165.0
+    } else {
+        214.0
+    }
+}
+
+/// Margen exterior del contenido y de la tarjeta (Cosmos es más apretado para el modo compacto).
+pub fn pad() -> i8 {
+    if nebula_active() {
+        7
+    } else {
+        10
+    }
+}
+
+/// Separación vertical entre bloques.
+pub fn gap() -> f32 {
+    if nebula_active() {
+        6.0
+    } else {
+        8.0
+    }
+}
+
+/// Ajusta el alto de la ventana de Cosmos a los rangos de diseño:
+/// compacto (detalles ocultos) 265–290 px; expandido (cola visible) 470–510 px.
+pub fn clamp_height(h: f32) -> f32 {
+    if !nebula_active() {
+        h
+    } else if h >= 400.0 {
+        h.clamp(470.0, 510.0)
+    } else {
+        h.clamp(265.0, 290.0)
+    }
+}
+
+/// Botones rellenos con degradado (cobre en KupferUI, dorado en Cosmos).
+pub fn gradient_active() -> bool {
+    kupfer_active() || nebula_active()
+}
+
+/// Tarjetas de esquinas más redondeadas.
+pub fn round_cards() -> bool {
+    kupfer_active() || nebula_active()
+}
+
+/// Ámbar de «Pausar» y de los estados en pausa.
+pub fn amber() -> Color32 {
+    if nebula_active() {
+        GOLD
+    } else {
+        YELLOW
+    }
+}
+
+/// Rojo del botón «Cancelar».
+pub fn coral_btn() -> Color32 {
+    if nebula_active() {
+        CORAL
+    } else {
+        RED_BTN
+    }
+}
+
+/// Subrayado de la pestaña activa.
+pub fn tab_underline() -> Color32 {
+    if nebula_active() {
+        CYAN
+    } else {
+        accent()
+    }
+}
+
+/// Color sólido del fondo de la ventana en Cosmos.
+pub fn backdrop_base() -> Color32 {
+    COSMOS_BASE
+}
 
 pub fn kupfer_active() -> bool {
     KUPFER.load(Ordering::Relaxed)
@@ -35,7 +141,9 @@ pub fn kupfer_active() -> bool {
 
 /// Color de acento del tema activo.
 pub fn accent() -> Color32 {
-    if kupfer_active() {
+    if nebula_active() {
+        GOLD
+    } else if kupfer_active() {
         COPPER_400
     } else {
         ACCENT
@@ -44,7 +152,9 @@ pub fn accent() -> Color32 {
 
 /// Color del texto sobre un botón relleno con el acento.
 pub fn on_accent() -> Color32 {
-    if kupfer_active() {
+    if nebula_active() {
+        COSMOS_INK
+    } else if kupfer_active() {
         INK
     } else {
         Color32::WHITE
@@ -53,7 +163,9 @@ pub fn on_accent() -> Color32 {
 
 /// Borde de la ventana sin marco del sistema.
 pub fn window_border(default: Color32) -> Color32 {
-    if kupfer_active() {
+    if nebula_active() {
+        Color32::from_rgba_unmultiplied(0x9a, 0x8c, 0xff, 78)
+    } else if kupfer_active() {
         Color32::from_rgba_unmultiplied(0xd9, 0x9b, 0x74, 80)
     } else {
         default
@@ -63,11 +175,19 @@ pub fn window_border(default: Color32) -> Color32 {
 /// Botón principal de KupferUI: cobre satinado en degradado.
 pub fn copper_button(p: &Painter, rect: Rect, hovered: bool) {
     let light = |c: Color32| if hovered { c.gamma_multiply(1.08) } else { c };
-    let stops = [
-        (0.0, light(COPPER_300)),
-        (0.55, light(COPPER_500)),
-        (1.0, light(COPPER_600)),
-    ];
+    let stops = if nebula_active() {
+        [
+            (0.0, light(GOLD_LIGHT)),
+            (0.55, light(GOLD)),
+            (1.0, light(GOLD_DEEP)),
+        ]
+    } else {
+        [
+            (0.0, light(COPPER_300)),
+            (0.55, light(COPPER_500)),
+            (1.0, light(COPPER_600)),
+        ]
+    };
     gradient_bar(p, rect, 7.0, stops);
 }
 
@@ -130,7 +250,20 @@ pub struct Palette {
 }
 
 pub fn palette(dark: bool) -> Palette {
-    if dark && kupfer_active() {
+    if dark && nebula_active() {
+        // paleta de Cosmos: cristal translúcido sobre la nebulosa (el fondo lo pinta `paint_backdrop`)
+        Palette {
+            bg: Color32::from_rgba_unmultiplied(0x0b, 0x0f, 0x1f, 150),
+            card: Color32::from_rgba_unmultiplied(0x14, 0x1a, 0x36, 205),
+            elevated: Color32::from_rgba_unmultiplied(0x1c, 0x23, 0x45, 225),
+            drawer: Color32::from_rgba_unmultiplied(0x08, 0x0b, 0x19, 175),
+            footer: Color32::from_rgba_unmultiplied(0x06, 0x08, 0x11, 205),
+            card_stroke: Color32::from_rgba_unmultiplied(0x9a, 0xa4, 0xff, 52),
+            text: Color32::from_rgb(0xee, 0xf0, 0xfb),
+            weak: Color32::from_rgb(0x8e, 0x95, 0xb8),
+            track: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 24),
+        }
+    } else if dark && kupfer_active() {
         // paleta de KupferUI: superficies obsidiana y bordes de cobre tenue
         Palette {
             bg: Color32::from_rgb(0x17, 0x1a, 0x20),
@@ -186,7 +319,7 @@ pub fn palette(dark: bool) -> Palette {
 fn visuals(dark: bool) -> egui::Visuals {
     let p = palette(dark);
     let compact = dark && compact_active();
-    let accent = if compact && !kupfer_active() {
+    let accent = if compact && !kupfer_active() && !nebula_active() {
         COMPACT_ACCENT
     } else {
         accent()
@@ -197,7 +330,11 @@ fn visuals(dark: bool) -> egui::Visuals {
         egui::Visuals::light()
     };
     v.panel_fill = p.bg;
-    v.window_fill = p.card;
+    v.window_fill = if dark && nebula_active() {
+        Color32::from_rgb(0x10, 0x15, 0x2e) // los diálogos y menús no deben ser translúcidos
+    } else {
+        p.card
+    };
     v.extreme_bg_color = if compact {
         Color32::from_rgb(15, 17, 21)
     } else if dark {
@@ -249,7 +386,16 @@ fn visuals(dark: bool) -> egui::Visuals {
         v.widgets.hovered.bg_fill = Color32::from_rgb(0x2c, 0x32, 0x3b);
         v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
     }
-    let active = if kupfer_active() {
+    if dark && nebula_active() {
+        v.extreme_bg_color = Color32::from_rgb(0x08, 0x0b, 0x18);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(0x1c, 0x22, 0x44);
+        v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
+        v.widgets.hovered.bg_fill = Color32::from_rgb(0x28, 0x30, 0x5c);
+        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
+    }
+    let active = if nebula_active() {
+        GOLD_DEEP
+    } else if kupfer_active() {
         COPPER_600
     } else if compact {
         accent
@@ -263,13 +409,16 @@ fn visuals(dark: bool) -> egui::Visuals {
 
 /// Aplica el tema elegido y el estilo general.
 pub fn apply(ctx: &egui::Context, pref: ThemePref) {
-    let compact = matches!(pref, ThemePref::Compact | ThemePref::Kupfer);
+    let compact = matches!(pref, ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula);
     COMPACT.store(compact, Ordering::Relaxed);
+    NEBULA.store(pref == ThemePref::Nebula, Ordering::Relaxed);
     KUPFER.store(pref == ThemePref::Kupfer, Ordering::Relaxed);
     ctx.set_visuals_of(Theme::Dark, visuals(true));
     ctx.set_visuals_of(Theme::Light, visuals(false));
     ctx.set_theme(match pref {
-        ThemePref::Dark | ThemePref::Compact | ThemePref::Kupfer => egui::ThemePreference::Dark,
+        ThemePref::Dark | ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula => {
+            egui::ThemePreference::Dark
+        }
         ThemePref::Light => egui::ThemePreference::Light,
         ThemePref::System => egui::ThemePreference::System,
     });
@@ -328,22 +477,117 @@ pub fn sparkline(painter: &Painter, rect: Rect, samples: &[f32], color: Color32)
             Pos2::new(x, y)
         })
         .collect();
+    // Cosmos: la curva pasa de dorado (izquierda) a cian (derecha)
+    let nebula = nebula_active();
+    let tint = |i: usize| {
+        if nebula {
+            lerp_color(GOLD, CYAN, i as f32 / (n - 1) as f32)
+        } else {
+            color
+        }
+    };
     // relleno degradado: opaco arriba (34 %) y casi transparente abajo (2 %), como el SVG del diseño
-    let top = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 87);
-    let bot = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 5);
     let mut mesh = egui::Mesh::default();
-    for w in pts.windows(2) {
+    for (i, w) in pts.windows(2).enumerate() {
         let base = mesh.vertices.len() as u32;
         let (a, b) = (w[0], w[1]);
-        mesh.colored_vertex(a, top);
-        mesh.colored_vertex(b, top);
-        mesh.colored_vertex(Pos2::new(b.x, rect.max.y), bot);
-        mesh.colored_vertex(Pos2::new(a.x, rect.max.y), bot);
+        let (ca, cb) = (tint(i), tint(i + 1));
+        mesh.colored_vertex(a, with_alpha(ca, 87));
+        mesh.colored_vertex(b, with_alpha(cb, 87));
+        mesh.colored_vertex(Pos2::new(b.x, rect.max.y), with_alpha(cb, 5));
+        mesh.colored_vertex(Pos2::new(a.x, rect.max.y), with_alpha(ca, 5));
         mesh.add_triangle(base, base + 1, base + 2);
         mesh.add_triangle(base, base + 2, base + 3);
     }
     painter.add(Shape::mesh(mesh));
-    painter.add(Shape::line(pts, Stroke::new(1.4, color)));
+    if nebula {
+        for (i, w) in pts.windows(2).enumerate() {
+            let mid = lerp_color(tint(i), tint(i + 1), 0.5);
+            painter.line_segment([w[0], w[1]], Stroke::new(1.6, mid));
+        }
+    } else {
+        painter.add(Shape::line(pts, Stroke::new(1.4, color)));
+    }
+}
+
+fn with_alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Resplandor radial: opaco en el centro (`alpha`) y transparente en el borde.
+fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32, alpha: u8) {
+    const SEG: u32 = 32;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, with_alpha(color, alpha));
+    for k in 0..SEG {
+        let ang = std::f32::consts::TAU * k as f32 / SEG as f32;
+        mesh.colored_vertex(
+            center + egui::vec2(ang.cos(), ang.sin()) * radius,
+            with_alpha(color, 0),
+        );
+    }
+    for k in 0..SEG {
+        mesh.add_triangle(0, 1 + k, 1 + (k + 1) % SEG);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Fondo de Cosmos: espacio profundo, resplandor índigo-violeta y un campo de estrellas fijo.
+pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
+    painter.rect_filled(rect, radius, COSMOS_BASE);
+    let p = painter.with_clip_rect(rect);
+    let (w, h) = (rect.width(), rect.height());
+    // velo de nebulosa: pizarra #0b0f1f hacia abajo, resplandor violeta arriba y cian tenue abajo
+    glow(
+        &p,
+        rect.min + egui::vec2(w * 0.28, h * 0.22),
+        w.min(h * 1.2) * 0.62,
+        VIOLET,
+        46,
+    );
+    glow(
+        &p,
+        rect.min + egui::vec2(w * 0.80, h * 0.78),
+        w.min(h * 1.2) * 0.50,
+        CYAN,
+        22,
+    );
+    glow(
+        &p,
+        rect.min + egui::vec2(w * 0.60, h * 0.05),
+        w.min(h) * 0.35,
+        Color32::from_rgb(0x4f, 0x46, 0xe5),
+        26,
+    );
+    // estrellas: posiciones pseudoaleatorias fijas (relativas al tamaño de la ventana)
+    let mut seed: u32 = 0x9e37_79b9;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    for i in 0..84u32 {
+        let (u, v, size, lum) = (next(), next(), next(), next());
+        let pos = rect.min + egui::vec2(u * w, v * h);
+        let tone = match i % 11 {
+            0 | 5 => GOLD,
+            3 | 8 => CYAN,
+            _ => Color32::from_rgb(0xdd, 0xe3, 0xff),
+        };
+        let alpha = (50.0 + 150.0 * lum) as u8;
+        let r = 0.45 + size * 0.75;
+        p.circle_filled(pos, r, with_alpha(tone, alpha));
+        if size > 0.93 {
+            // las más brillantes llevan un pequeño halo
+            p.circle_filled(pos, r * 3.2, with_alpha(tone, 16));
+        }
+    }
 }
 
 /// Barra del archivo en curso: 6 px, coral, con el tirador circular luminoso del diseño.
@@ -358,9 +602,13 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
     let w = bar.width() * frac;
     let fill = Rect::from_min_size(bar.min, egui::vec2(w.max(h), h));
     // en KupferUI la barra activa lleva degradado de cobre
-    let copper = kupfer_active() && color == accent();
+    let copper = gradient_active() && color == accent();
     if copper {
-        let stops = [(0.0, COPPER_600), (0.5, COPPER_400), (1.0, COPPER_200)];
+        let stops = if nebula_active() {
+            [(0.0, GOLD_DEEP), (0.55, GOLD), (1.0, GOLD_LIGHT)]
+        } else {
+            [(0.0, COPPER_600), (0.5, COPPER_400), (1.0, COPPER_200)]
+        };
         gradient_bar(p, fill, 3.0, stops);
     } else {
         p.rect_filled(fill, 3, color);
@@ -372,6 +620,28 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
         0.7
     };
     let c = Pos2::new(bar.min.x + w.max(h * 0.5), bar.center().y);
+    if nebula_active() && color == accent() {
+        // nodo cometa: núcleo blanco-cian con halo cian y una estela que se desvanece
+        let tail = (c.x - bar.min.x).min(34.0);
+        if tail > 4.0 {
+            let hh = 2.2;
+            let mut mesh = egui::Mesh::default();
+            let clear = with_alpha(GOLD_LIGHT, 0);
+            let hot = with_alpha(Color32::from_rgb(0xc8, 0xf1, 0xff), (170.0 * a) as u8);
+            mesh.colored_vertex(Pos2::new(c.x - tail, c.y - hh), clear);
+            mesh.colored_vertex(Pos2::new(c.x - tail, c.y + hh), clear);
+            mesh.colored_vertex(Pos2::new(c.x, c.y - hh), hot);
+            mesh.colored_vertex(Pos2::new(c.x, c.y + hh), hot);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 3, 2);
+            p.add(Shape::mesh(mesh));
+        }
+        p.circle_filled(c, 12.0, CYAN.gamma_multiply(0.07 * a));
+        p.circle_filled(c, 8.5, CYAN.gamma_multiply(0.20 * a));
+        p.circle_filled(c, 5.0, Color32::from_rgb(0xe6, 0xfa, 0xff));
+        p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(220)));
+        return;
+    }
     // brillo exterior (box-shadow del CSS: 0 0 10px coral y anillo de 2.5 px)
     p.circle_filled(c, 9.0, color.gamma_multiply(0.10 * a));
     p.circle_filled(c, 7.0, color.gamma_multiply(0.22 * a));
@@ -396,7 +666,9 @@ pub fn total_bar(ui: &mut Ui, frac: f32, track: Color32) {
     if w <= 0.0 {
         return;
     }
-    let (c0, c1, c2) = if kupfer_active() {
+    let (c0, c1, c2) = if nebula_active() {
+        (GOLD_DEEP, GOLD, CYAN)
+    } else if kupfer_active() {
         (COPPER_500, COPPER_300, CYAN)
     } else {
         (

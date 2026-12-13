@@ -158,6 +158,7 @@ strings! {
     ThemeSystem => "Sistema", "System";
     ThemeCompact => "Compacto", "Compact";
     ThemeKupfer => "KupferUI", "KupferUI";
+    ThemeCosmos => "Cosmos", "Cosmos";
     MinimizeToTray => "Al cerrar, seguir en la bandeja del sistema", "Keep running in the system tray when closed";
     StartWithWindows => "Iniciar con Windows", "Start with Windows";
     MaxParallel => "Copias simultáneas", "Simultaneous copies";

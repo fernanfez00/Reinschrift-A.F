@@ -17,6 +17,8 @@ pub enum ThemePref {
     Compact,
     /// Tema "KupferUI": carbón satinado y cobre.
     Kupfer,
+    /// Tema "Cosmos": nebulosa índigo con acentos dorado estelar y cian.
+    Nebula,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +79,7 @@ impl Settings {
             Some("compact") => ThemePref::Compact,
             Some("dark") => ThemePref::Dark,
             Some("kupfer") => ThemePref::Kupfer,
+            Some("cosmos") => ThemePref::Nebula,
             _ => d.theme,
         };
         let end_action = match cfg.extra.get("Gui.EndAction").map(String::as_str) {
@@ -133,6 +136,7 @@ impl Settings {
                 ThemePref::System => "system",
                 ThemePref::Compact => "compact",
                 ThemePref::Kupfer => "kupfer",
+                ThemePref::Nebula => "cosmos",
             }
             .into(),
         );
@@ -188,6 +192,9 @@ mod tests {
         s.theme = ThemePref::Kupfer;
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path).theme, ThemePref::Kupfer);
+        s.theme = ThemePref::Nebula;
+        s.save_to(&path).unwrap();
+        assert_eq!(Settings::load_from(&path).theme, ThemePref::Nebula);
         assert_eq!(back.max_parallel, 3);
         assert_eq!(back.end_action, EndAction::Keep);
         assert!(!back.keep_in_tray);
