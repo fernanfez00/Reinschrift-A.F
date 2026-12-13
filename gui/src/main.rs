@@ -196,8 +196,46 @@ fn parse(args: Vec<String>) -> Parsed {
     Parsed::Run(cli)
 }
 
+/// El ejecutable de release es de subsistema «windows» y no escribe en la consola de `cmd` ni de
+/// PowerShell. Si se lanza desde una consola con argumentos (`--arke-command`, `--help`, errores
+/// de uso), nos acoplamos a ella para que `println!` y `eprintln!` se vean.
+#[cfg(windows)]
+fn attach_console() {
+    use std::os::windows::io::IntoRawHandle;
+
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
+        STD_OUTPUT_HANDLE,
+    };
+
+    // SAFETY: son llamadas simples a la API de consola de Windows, sin punteros propios.
+    unsafe {
+        let current = GetStdHandle(STD_OUTPUT_HANDLE);
+        if !current.is_null() && current != INVALID_HANDLE_VALUE {
+            return; // la salida ya está redirigida (a un fichero o una tubería)
+        }
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return; // no hay consola padre (p. ej. lo lanza Arke o el Explorador)
+        }
+    }
+    if let Ok(out) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+        let handle = out.into_raw_handle();
+        // SAFETY: el manejador se queda abierto mientras viva el proceso.
+        unsafe {
+            SetStdHandle(STD_OUTPUT_HANDLE, handle as _);
+            SetStdHandle(STD_ERROR_HANDLE, handle as _);
+        }
+    }
+}
+
 fn main() -> eframe::Result {
-    let cli = match parse(std::env::args().skip(1).collect()) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if !args.is_empty() {
+        attach_console();
+    }
+    let cli = match parse(args) {
         Parsed::Run(c) => c,
         Parsed::Exit(code) => std::process::exit(code),
     };
