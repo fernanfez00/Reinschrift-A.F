@@ -685,8 +685,7 @@ impl App {
             ui.horizontal(|ui| {
                 let total = 300.0;
                 ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-                if title_button(ui, &format!("+  {}", self.t(K::NewCopy)), Some(accent()))
-                    .clicked()
+                if title_button(ui, &format!("+  {}", self.t(K::NewCopy)), Some(accent())).clicked()
                 {
                     self.open_new_copy(Vec::new());
                 }

@@ -35,12 +35,20 @@ pub fn kupfer_active() -> bool {
 
 /// Color de acento del tema activo.
 pub fn accent() -> Color32 {
-    if kupfer_active() { COPPER_400 } else { ACCENT }
+    if kupfer_active() {
+        COPPER_400
+    } else {
+        ACCENT
+    }
 }
 
 /// Color del texto sobre un botón relleno con el acento.
 pub fn on_accent() -> Color32 {
-    if kupfer_active() { INK } else { Color32::WHITE }
+    if kupfer_active() {
+        INK
+    } else {
+        Color32::WHITE
+    }
 }
 
 /// Borde de la ventana sin marco del sistema.
