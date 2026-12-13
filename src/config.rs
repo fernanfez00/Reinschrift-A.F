@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 use crate::common::*;
-use crate::copier::{Copier, CopyEvents};
+use crate::copier::{Copier, CopyEvents, ListMode};
 use crate::usb::{UsbMode, DEFAULT_BLOCK_KB, DEFAULT_QUEUE_DEPTH};
 
 pub const SECTION: &str = "Reinschrift";
@@ -366,20 +366,30 @@ impl Config {
         fs::write(path, self.to_ini())
     }
 
+    /// Modo (copiar o mover) y metadatos a conservar según esta configuración.
+    pub fn list_mode(&self, is_move: bool) -> ListMode {
+        ListMode {
+            is_move,
+            copy_attributes: if is_move {
+                self.save_attributes_on_move
+            } else {
+                self.save_attributes_on_copy
+            },
+            copy_security: if is_move {
+                self.save_security_on_move
+            } else {
+                self.save_security_on_copy
+            },
+        }
+    }
+
     /// Aplica esta configuración a un copiador.
     pub fn apply_to<E: CopyEvents>(&self, copier: &mut Copier<E>, is_move: bool) {
         copier.buffer_size = self.copy_buffer_size.max(1) as usize;
-        copier.is_move = is_move;
-        copier.copy_attributes = if is_move {
-            self.save_attributes_on_move
-        } else {
-            self.save_attributes_on_copy
-        };
-        copier.copy_security = if is_move {
-            self.save_security_on_move
-        } else {
-            self.save_security_on_copy
-        };
+        let mode = self.list_mode(is_move);
+        copier.is_move = mode.is_move;
+        copier.copy_attributes = mode.copy_attributes;
+        copier.copy_security = mode.copy_security;
         copier.delete_unfinished_copies = self.delete_unfinished_copies;
         copier.dont_delete_on_copy_error = self.dont_delete_on_copy_error;
         copier.resume_no_age_verification = self.copy_resume_no_age_verification;

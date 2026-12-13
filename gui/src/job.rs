@@ -496,12 +496,19 @@ pub fn same_dest(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
+/// ¿Las dos carpetas están en la misma unidad?
+pub fn same_volume(a: &Path, b: &Path) -> bool {
+    let va = fsops::volume_name(a);
+    let vb = fsops::volume_name(b);
+    same_dest(Path::new(&va), Path::new(&vb))
+}
+
 /// Resultado de pedir una copia nueva.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Added {
     /// Se creó una copia nueva.
     New(u64),
-    /// Los archivos se añadieron a la cola de una copia ya existente con el mismo destino.
+    /// Los archivos se añadieron a la cola de una copia ya existente hacia la misma unidad.
     Merged(u64),
 }
 
@@ -691,18 +698,19 @@ impl JobManager {
         id
     }
 
-    /// Si ya hay una copia sin terminar hacia el **mismo destino**
-    /// (y del mismo tipo, copiar o mover), los archivos nuevos se añaden a su cola en vez de abrir
-    /// otra copia.
+    /// Si ya hay una copia sin terminar hacia la **misma unidad**, los archivos nuevos se añaden
+    /// a su cola en vez de abrir otra copia, aunque vengan de otra unidad o vayan a otra carpeta.
+    /// Cada tanda conserva su carpeta de destino y su modo (copiar o mover).
     pub fn add_or_merge(&mut self, spec: JobSpec, cfg: &Config) -> Added {
         if spec.list_file.is_none() {
             if let Some(j) = self.jobs.iter_mut().find(|j| {
                 j.spec.list_file.is_none()
-                    && j.spec.is_move == spec.is_move
-                    && same_dest(&j.spec.dest, &spec.dest)
+                    && same_volume(&j.spec.dest, &spec.dest)
                     && !is_done(j)
             }) {
-                if !j.started {
+                let same_job_settings =
+                    j.spec.is_move == spec.is_move && same_dest(&j.spec.dest, &spec.dest);
+                if !j.started && same_job_settings {
                     for s in &spec.sources {
                         if !j.spec.sources.contains(s) {
                             j.spec.sources.push(s.clone());
@@ -710,9 +718,10 @@ impl JobManager {
                     }
                     return Added::Merged(j.id);
                 }
-                let cmd = QueueCmd::Add {
+                let cmd = QueueCmd::AddWithMode {
                     sources: spec.sources.clone(),
-                    dest: j.spec.dest.clone(),
+                    dest: spec.dest.clone(),
+                    mode: cfg.list_mode(spec.is_move),
                 };
                 if j.shared.try_send(cmd) {
                     return Added::Merged(j.id);
@@ -1047,7 +1056,7 @@ mod tests {
     }
 
     #[test]
-    fn different_destination_or_mode_or_finished_do_not_merge() {
+    fn same_volume_merges_even_when_moving_but_not_when_finished() {
         let d = tmp("merge_not");
         fs::create_dir_all(d.join("dst1")).unwrap();
         fs::create_dir_all(d.join("dst2")).unwrap();
@@ -1073,14 +1082,14 @@ mod tests {
         );
         assert!(matches!(a, Added::New(_)));
         assert!(
-            matches!(m.add_or_merge(mk("dst2", false), &cfg), Added::New(_)),
-            "otro destino"
+            matches!(m.add_or_merge(mk("dst2", false), &cfg), Added::Merged(_)),
+            "otra carpeta de la misma unidad"
         );
         assert!(
-            matches!(m.add_or_merge(mk("dst1", true), &cfg), Added::New(_)),
-            "mover no se mezcla con copiar"
+            matches!(m.add_or_merge(mk("dst1", true), &cfg), Added::Merged(_)),
+            "mover entra en la misma cola"
         );
-        assert_eq!(m.jobs.len(), 3);
+        assert_eq!(m.jobs.len(), 1);
 
         // una copia terminada no admite más archivos
         for j in &m.jobs {
@@ -1094,7 +1103,7 @@ mod tests {
             m.add_or_merge(mk("dst1", false), &cfg),
             Added::New(_)
         ));
-        assert_eq!(m.jobs.len(), 4);
+        assert_eq!(m.jobs.len(), 2);
         let _ = fs::remove_dir_all(d);
     }
 
@@ -1117,9 +1126,57 @@ mod tests {
         assert!(matches!(r, Added::Merged(_)));
         assert_eq!(m.jobs.len(), 1);
         assert_eq!(m.jobs[0].spec.sources.len(), 2);
+        // otra carpeta de la misma unidad: misma copia, sin mezclar las carpetas
+        fs::create_dir_all(d.join("otra")).unwrap();
+        let mut sp = mk("b.bin");
+        sp.dest = d.join("otra");
+        assert!(matches!(m.add_or_merge(sp, &cfg), Added::Merged(_)));
+        assert_eq!(m.jobs.len(), 1);
         m.pump(1, &wcfg(cfg));
         wait_done(&m.jobs[0]);
         assert!(d.join("dst/a.bin").exists() && d.join("dst/b.bin").exists());
+        assert!(d.join("otra/b.bin").exists());
+        assert!(!d.join("otra/a.bin").exists());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn mixed_queue_only_deletes_what_was_moved() {
+        let d = tmp("merge_mixed");
+        for dir in ["dst", "copiar", "mover/sub"] {
+            fs::create_dir_all(d.join(dir)).unwrap();
+        }
+        fs::write(d.join("copiar/a.bin"), b"a").unwrap();
+        fs::write(d.join("mover/sub/b.bin"), b"b").unwrap();
+        let cfg = Config::default();
+        let spec = |f: &str, is_move: bool| JobSpec {
+            sources: vec![d.join(f)],
+            dest: d.join("dst"),
+            is_move,
+            list_file: None,
+        };
+        // en los dos órdenes: la copia nunca pierde su origen
+        for move_first in [false, true] {
+            fs::create_dir_all(d.join("mover/sub")).unwrap();
+            fs::write(d.join("mover/sub/b.bin"), b"b").unwrap();
+            let _ = fs::remove_dir_all(d.join("dst"));
+            fs::create_dir_all(d.join("dst")).unwrap();
+            let mut m = JobManager::default();
+            let mut specs = [spec("copiar", false), spec("mover/sub", true)];
+            if move_first {
+                specs.reverse();
+            }
+            for s in specs {
+                m.add_or_merge(s, &cfg);
+            }
+            assert_eq!(m.jobs.len(), 1);
+            m.pump(1, &wcfg(cfg.clone()));
+            wait_done(&m.jobs[0]);
+            assert!(d.join("dst/copiar/a.bin").exists());
+            assert!(d.join("dst/sub/b.bin").exists());
+            assert!(d.join("copiar/a.bin").exists(), "lo copiado no se borra");
+            assert!(!d.join("mover/sub").exists(), "lo movido sí");
+        }
         let _ = fs::remove_dir_all(d);
     }
 

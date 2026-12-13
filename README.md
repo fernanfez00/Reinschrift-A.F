@@ -43,13 +43,14 @@ reglas* y *Gráfica de velocidad*. Hay tema oscuro (por defecto), claro y del si
 de título de Windows en lugar de la propia.
 
 
-### Copias al mismo destino
+### Copias a la misma unidad
 
-Si ya hay una copia en marcha (o en cola) hacia **la misma carpeta de destino** y del mismo tipo (copiar o mover), los
+Si ya hay una copia en marcha (o en cola) hacia **la misma unidad de destino**, los
 archivos nuevos —los que arrastres, pegues, añadas con «Nueva copia» o intercepte el Explorador— **se añaden a su lista
-de copia** en vez de abrir otra copia. Aparece el aviso «Añadido a la cola de la copia en curso hacia YUNI 2 (G:)» y la
-lista, el total y el tiempo restante se actualizan. Un destino distinto abre una copia aparte (se ven como pestañas
-con el nombre de la unidad y su % total).
+de copia** en vez de abrir otra copia, aunque vayan a otra carpeta y vengan de donde vengan. Cada tanda conserva su carpeta
+y su modo: solo se borran los originales de lo que mandaste mover. Aparece el aviso «Añadido
+a la cola de la copia en curso hacia YUNI 2 (G:)» y la lista, el total y el tiempo restante se actualizan. Otra unidad
+abre una copia aparte (se ven como pestañas con el nombre de la unidad y su % total).
 
 La cabecera muestra el **nombre de la unidad de destino** (etiqueta y letra, p. ej. «YUNI 2 (G:)») y el **% total**:
 «51% • Copiando a YUNI 2 (G:)». En la tarjeta, el total copiado aparece en grande («1.35 GB copiados de 3.68 GB»).

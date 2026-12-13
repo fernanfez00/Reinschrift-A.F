@@ -128,6 +128,14 @@ pub enum MoveTo {
     Bottom,
 }
 
+/// Cómo se trata una tanda añadida a la cola: copiar o mover, y qué metadatos se conservan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListMode {
+    pub is_move: bool,
+    pub copy_attributes: bool,
+    pub copy_security: bool,
+}
+
 /// Órdenes para editar la cola mientras se copia.
 #[derive(Clone, Debug)]
 pub enum QueueCmd {
@@ -145,6 +153,12 @@ pub enum QueueCmd {
     Add {
         sources: Vec<PathBuf>,
         dest: PathBuf,
+    },
+    /// Como `Add`, pero la tanda tiene su propio modo (copiar o mover).
+    AddWithMode {
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        mode: ListMode,
     },
     /// Guardar la lista pendiente en un fichero `.scl`.
     Save(PathBuf),
@@ -263,6 +277,8 @@ pub struct Copier<E: CopyEvents> {
     usb_cache: HashMap<String, bool>,
 
     last_base_list_id: i32,
+    /// Modo de las tandas añadidas con `AddWithMode`; el resto usa las opciones generales.
+    list_modes: HashMap<i32, ListMode>,
     throttle_last_time: Instant,
     throttle_last_size: i64,
     cancel: Arc<AtomicBool>,
@@ -322,7 +338,8 @@ impl<E: CopyEvents> Copier<E> {
             usb_unbuffered: true,
             usb_flush: true,
             usb_cache: HashMap::new(),
-            last_base_list_id: -1,
+            last_base_list_id: 0,
+            list_modes: HashMap::new(),
             throttle_last_time: Instant::now(),
             throttle_last_size: 0,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -799,14 +816,30 @@ impl<E: CopyEvents> Copier<E> {
     pub fn delete_src_dirs(&mut self) {
         for i in (0..self.dir_list.len()).rev() {
             // solo el directorio base de lo movido no tiene padre
-            if self.dir_list.items[i].parent_dir.is_some() {
+            let id = self.dir_list.items[i].base_list_id;
+            if self.dir_list.items[i].parent_dir.is_some() && self.mode_of(id).is_move {
                 let p = self.dir_list.items[i].src_path.clone();
+                if !p.exists() {
+                    continue;
+                }
                 if let Err(e) = fsops::remove_dir(&p) {
                     let a = self.action_names.delete.clone();
                     self.generic_error(&a, &p, &e.to_string());
                 }
             }
         }
+    }
+
+    /// Modo de la tanda `base_list_id`.
+    fn mode_of(&self, base_list_id: i32) -> ListMode {
+        self.list_modes
+            .get(&base_list_id)
+            .copied()
+            .unwrap_or(ListMode {
+                is_move: self.is_move,
+                copy_attributes: self.copy_attributes,
+                copy_security: self.copy_security,
+            })
     }
 
     fn cur_file(&self) -> Option<FileItem> {
@@ -842,13 +875,14 @@ impl<E: CopyEvents> Copier<E> {
             None => return,
         };
         let (src, dest) = (self.src_full(&f), self.dest_full(&f));
-        if self.copy_attributes {
+        let mode = self.mode_of(f.base_list_id);
+        if mode.copy_attributes {
             if let Err(e) = fsops::copy_attributes(&src, &dest) {
                 let a = self.action_names.update_attributes.clone();
                 self.generic_error(&a, &dest, &e.to_string());
             }
         }
-        if self.copy_security {
+        if mode.copy_security {
             if let Err(e) = fsops::copy_security(&src, &dest) {
                 let a = self.action_names.update_security.clone();
                 self.generic_error(&a, &dest, &e.to_string());
@@ -876,13 +910,14 @@ impl<E: CopyEvents> Copier<E> {
             self.generic_error(&a, &dest, &e.to_string());
             return;
         }
-        if self.copy_attributes {
+        let mode = self.mode_of(self.dir_list.items[idx].base_list_id);
+        if mode.copy_attributes {
             if let Err(e) = fsops::copy_attributes(&src, &dest) {
                 let a = self.action_names.update_attributes.clone();
                 self.generic_error(&a, &dest, &e.to_string());
             }
         }
-        if self.copy_security {
+        if mode.copy_security {
             if let Err(e) = fsops::copy_security(&src, &dest) {
                 let a = self.action_names.update_security.clone();
                 self.generic_error(&a, &dest, &e.to_string());
@@ -1336,6 +1371,15 @@ impl<E: CopyEvents> Copier<E> {
                 }
                 self.add_base_list(base, &dest);
             }
+            QueueCmd::AddWithMode {
+                sources,
+                dest,
+                mode,
+            } => {
+                // el modo se registra antes de listar, para la tanda que se va a crear
+                self.list_modes.insert(self.last_base_list_id + 1, mode);
+                self.apply(QueueCmd::Add { sources, dest }, protect_front);
+            }
             QueueCmd::Save(path) => {
                 let r = fs::File::create(&path).and_then(|f| {
                     let mut w = io::BufWriter::new(f);
@@ -1481,7 +1525,8 @@ impl<E: CopyEvents> Copier<E> {
                     if !copy_error {
                         self.copy_attributes_and_security();
                         // mover y copiado completo -> se puede borrar el origen
-                        if self.is_move && !unfinished {
+                        let id = self.file_list.items.front().map(|f| f.base_list_id);
+                        if id.is_some_and(|id| self.mode_of(id).is_move) && !unfinished {
                             self.delete_src_file();
                         }
                     }
@@ -1508,9 +1553,8 @@ impl<E: CopyEvents> Copier<E> {
             self.current.next_action == CopyAction::Cancel || self.cancel.load(Ordering::Relaxed);
         if !cancelled {
             self.create_empty_dirs();
-            if self.is_move {
-                self.delete_src_dirs();
-            }
+            // solo borra las carpetas de las tandas que se movían
+            self.delete_src_dirs();
         }
 
         RunSummary {

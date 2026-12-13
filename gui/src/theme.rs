@@ -1,4 +1,4 @@
-//! Aspecto visual: paleta, estilos y el icono de la aplicación (dibujado por código).
+//! Aspecto visual: paleta, estilos y el icono de la aplicación.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -175,55 +175,14 @@ pub fn apply(ctx: &egui::Context, pref: ThemePref) {
     });
 }
 
-/// Icono de la aplicación (RGBA, `size`×`size`): cuadrado redondeado con degradado y dos
-/// hojas superpuestas que sugieren "copiar".
+/// Icono de la aplicación (RGBA, `size`×`size`), generado a partir de `assets/`.
+/// Hay dos tamaños: 32 (bandeja) y 64 (ventana y cabecera); cualquier otro `size` devuelve el de 64.
 pub fn app_icon_rgba(size: u32) -> Vec<u8> {
-    let s = size as f32;
-    let mut px = vec![0u8; (size * size * 4) as usize];
-
-    // distancia con signo a un rectángulo redondeado
-    fn sdf(x: f32, y: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
-        let dx = (x - cx).abs() - (hw - r);
-        let dy = (y - cy).abs() - (hh - r);
-        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r
+    if size == 32 {
+        include_bytes!("../assets/icon_32.rgba").to_vec()
+    } else {
+        include_bytes!("../assets/icon_64.rgba").to_vec()
     }
-    let cover = |d: f32| (0.5 - d).clamp(0.0, 1.0); // antialias de 1 px
-
-    for yi in 0..size {
-        for xi in 0..size {
-            let (x, y) = (xi as f32 + 0.5, yi as f32 + 0.5);
-            let t = ((x + y) / (2.0 * s)).clamp(0.0, 1.0);
-            // degradado del diseño: #38bdf8 -> #2563eb (55 %) -> #1d4ed8
-            let (c0, c1, c2) = (
-                [56.0, 189.0, 248.0],
-                [37.0, 99.0, 235.0],
-                [29.0, 78.0, 216.0],
-            );
-            let base: Vec<f32> = (0..3)
-                .map(|k| {
-                    if t < 0.55 {
-                        c0[k] + (c1[k] - c0[k]) * (t / 0.55)
-                    } else {
-                        c1[k] + (c2[k] - c1[k]) * ((t - 0.55) / 0.45)
-                    }
-                })
-                .collect();
-            let bg = cover(sdf(x, y, s / 2.0, s / 2.0, s / 2.0, s / 2.0, s * 0.22));
-
-            // hoja de atrás (translúcida) y de delante (blanca)
-            let back = cover(sdf(x, y, s * 0.42, s * 0.40, s * 0.19, s * 0.22, s * 0.05)) * 0.55;
-            let front = cover(sdf(x, y, s * 0.58, s * 0.60, s * 0.19, s * 0.22, s * 0.05));
-            let white =
-                (back + front * (1.0 - back)).clamp(0.0, 1.0) * if front > 0.0 { 1.0 } else { 0.9 };
-
-            let i = ((yi * size + xi) * 4) as usize;
-            for c in 0..3 {
-                px[i + c] = (base[c] * (1.0 - white) + 255.0 * white).clamp(0.0, 255.0) as u8;
-            }
-            px[i + 3] = (bg * 255.0) as u8;
-        }
-    }
-    px
 }
 
 // ------------------------------------------------------------------ dibujo
