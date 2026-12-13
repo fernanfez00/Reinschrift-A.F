@@ -1,6 +1,6 @@
 //! Aspecto visual: paleta, estilos y el icono de la aplicación.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Stroke, TextStyle, Theme};
 
@@ -30,24 +30,398 @@ const INK: Color32 = Color32::from_rgb(0x12, 0x14, 0x17);
 const GOLD: Color32 = Color32::from_rgb(0xf5, 0xc2, 0x6b);
 const GOLD_LIGHT: Color32 = Color32::from_rgb(0xff, 0xe2, 0xa6);
 const GOLD_DEEP: Color32 = Color32::from_rgb(0xc9, 0x93, 0x3c);
-const COSMOS_INK: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x1f);
-const COSMOS_BASE: Color32 = Color32::from_rgb(0x06, 0x08, 0x11);
 const CORAL: Color32 = Color32::from_rgb(0xee, 0x5d, 0x5b);
 const VIOLET: Color32 = Color32::from_rgb(0x7c, 0x6c, 0xff);
 
 /// `true` mientras el tema "KupferUI" está activo (usa las medidas del compacto).
 static KUPFER: AtomicBool = AtomicBool::new(false);
 
-/// `true` mientras el tema "Cosmos" está activo (también usa las medidas del compacto).
-static NEBULA: AtomicBool = AtomicBool::new(false);
+/// Tema "de piel" activo: 0 = ninguno, 1 = Cosmos, 2 = Neón, 3 = Forja, 4 = Matrix, 5 = Imperial.
+/// Todos usan las medidas del compacto y la ventana de ≈580 px.
+static SKIN: AtomicU8 = AtomicU8::new(0);
 
-pub fn nebula_active() -> bool {
-    NEBULA.load(Ordering::Relaxed)
+pub fn skin_active() -> bool {
+    SKIN.load(Ordering::Relaxed) != 0
+}
+
+/// `true` si la preferencia elegida es uno de los temas con piel.
+pub fn pref_is_skin(pref: ThemePref) -> bool {
+    skin_id(pref) != 0
+}
+
+fn skin_id(pref: ThemePref) -> u8 {
+    match pref {
+        ThemePref::Nebula => 1,
+        ThemePref::Neon => 2,
+        ThemePref::Forge => 3,
+        ThemePref::Matrix => 4,
+        ThemePref::Imperial => 5,
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backdrop {
+    /// Estrellas y nebulosa.
+    Stars,
+    /// Rejilla de neón.
+    Grid,
+    /// Brasas.
+    Embers,
+    /// Pistas de circuito.
+    Circuit,
+    /// Polvo dorado.
+    Dust,
+}
+
+/// Todo lo que cambia de un tema con piel a otro.
+#[derive(Clone, Copy)]
+struct Skin {
+    base: Color32,
+    bg: Color32,
+    card: Color32,
+    elevated: Color32,
+    drawer: Color32,
+    footer: Color32,
+    stroke: Color32,
+    text: Color32,
+    weak: Color32,
+    track: Color32,
+    window_fill: Color32,
+    extreme: Color32,
+    inactive: Color32,
+    hovered: Color32,
+    accent: Color32,
+    ink: Color32,
+    pause: Color32,
+    cancel: Color32,
+    underline: Color32,
+    border: Color32,
+    /// Botones rellenos: claro, medio, oscuro.
+    btn: [Color32; 3],
+    /// Barra del archivo en curso (de izquierda a derecha).
+    bar: [Color32; 3],
+    /// Barra del progreso total.
+    total: [Color32; 3],
+    /// Extremos de la curva de velocidad.
+    spark: [Color32; 2],
+    /// Halo, núcleo y estela del nodo cometa.
+    glow: Color32,
+    core: Color32,
+    tail: Color32,
+    /// Aviso flotante: fondo, borde y texto.
+    toast: [Color32; 3],
+    backdrop: Backdrop,
+    tints: [Color32; 3],
+    tint_a: [u8; 3],
+    tones: [Color32; 3],
+}
+
+fn col(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+fn col_a(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+fn skin_data(id: u8) -> Skin {
+    let white = |a: u8| col_a(255, 255, 255, a);
+    match id {
+        // Cosmos: índigo de medianoche, dorado estelar y cian nebular
+        1 => Skin {
+            base: col(0x06, 0x08, 0x11),
+            bg: col_a(0x0b, 0x0f, 0x1f, 150),
+            card: col_a(0x14, 0x1a, 0x36, 205),
+            elevated: col_a(0x1c, 0x23, 0x45, 225),
+            drawer: col_a(0x08, 0x0b, 0x19, 175),
+            footer: col_a(0x06, 0x08, 0x11, 205),
+            stroke: col_a(0x9a, 0xa4, 0xff, 52),
+            text: col(0xee, 0xf0, 0xfb),
+            weak: col(0x8e, 0x95, 0xb8),
+            track: white(24),
+            window_fill: col(0x10, 0x15, 0x2e),
+            extreme: col(0x08, 0x0b, 0x18),
+            inactive: col(0x1c, 0x22, 0x44),
+            hovered: col(0x28, 0x30, 0x5c),
+            accent: GOLD,
+            ink: col(0x0b, 0x0f, 0x1f),
+            pause: GOLD,
+            cancel: CORAL,
+            underline: CYAN,
+            border: col_a(0x9a, 0x8c, 0xff, 78),
+            btn: [GOLD_LIGHT, GOLD, GOLD_DEEP],
+            bar: [GOLD_DEEP, GOLD, GOLD_LIGHT],
+            total: [GOLD_DEEP, GOLD, CYAN],
+            spark: [GOLD, CYAN],
+            glow: CYAN,
+            core: col(0xe6, 0xfa, 0xff),
+            tail: col(0xc8, 0xf1, 0xff),
+            toast: [
+                col(0x11, 0x5e, 0x45),
+                col(0x34, 0xd3, 0x99),
+                col(0xe8, 0xff, 0xf4),
+            ],
+            backdrop: Backdrop::Stars,
+            tints: [VIOLET, CYAN, col(0x4f, 0x46, 0xe5)],
+            tint_a: [46, 22, 26],
+            tones: [GOLD, CYAN, col(0xdd, 0xe3, 0xff)],
+        },
+        // Cyberpunk Neón: rejilla oscura, rosa y cian eléctricos
+        2 => Skin {
+            base: col(0x07, 0x0a, 0x16),
+            bg: col_a(0x0a, 0x0e, 0x20, 150),
+            card: col_a(0x0e, 0x14, 0x2c, 205),
+            elevated: col_a(0x18, 0x20, 0x42, 225),
+            drawer: col_a(0x07, 0x0a, 0x18, 175),
+            footer: col_a(0x06, 0x08, 0x12, 205),
+            stroke: col_a(0x38, 0xe8, 0xff, 62),
+            text: col(0xee, 0xf4, 0xff),
+            weak: col(0x8a, 0x96, 0xc0),
+            track: white(24),
+            window_fill: col(0x0e, 0x14, 0x2c),
+            extreme: col(0x08, 0x0b, 0x18),
+            inactive: col(0x18, 0x20, 0x42),
+            hovered: col(0x24, 0x30, 0x60),
+            accent: col(0x38, 0xe8, 0xff),
+            ink: col(0x06, 0x0a, 0x18),
+            pause: col(0xff, 0xb0, 0x20),
+            cancel: col(0xff, 0x3b, 0x5c),
+            underline: col(0x38, 0xe8, 0xff),
+            border: col_a(0x38, 0xe8, 0xff, 120),
+            btn: [
+                col(0xff, 0x6a, 0x9e),
+                col(0xff, 0x3d, 0x7f),
+                col(0xc4, 0x1d, 0x5c),
+            ],
+            bar: [
+                col(0xff, 0x3d, 0x7f),
+                col(0xa8, 0x6b, 0xff),
+                col(0x38, 0xe8, 0xff),
+            ],
+            total: [
+                col(0xff, 0x3d, 0x7f),
+                col(0xa8, 0x6b, 0xff),
+                col(0x38, 0xe8, 0xff),
+            ],
+            spark: [col(0xff, 0x4d, 0xa6), col(0x8b, 0x7b, 0xff)],
+            glow: col(0xd9, 0x4a, 0xff),
+            core: col(0xff, 0xe6, 0xf8),
+            tail: col(0xff, 0xb0, 0xf0),
+            toast: [
+                col(0x0f, 0x5c, 0x44),
+                col(0x34, 0xd3, 0x99),
+                col(0xe8, 0xff, 0xf4),
+            ],
+            backdrop: Backdrop::Grid,
+            tints: [
+                col(0xa8, 0x3c, 0xff),
+                col(0x6d, 0x28, 0xd9),
+                col(0x38, 0xe8, 0xff),
+            ],
+            tint_a: [38, 44, 16],
+            tones: [
+                col(0xff, 0x3d, 0x7f),
+                col(0x38, 0xe8, 0xff),
+                col(0xdd, 0xe3, 0xff),
+            ],
+        },
+        // Forja Volcánica: roca oscura y metal al rojo vivo
+        3 => Skin {
+            base: col(0x12, 0x0f, 0x0d),
+            bg: col_a(0x18, 0x14, 0x12, 160),
+            card: col_a(0x26, 0x20, 0x1e, 215),
+            elevated: col_a(0x34, 0x2c, 0x28, 230),
+            drawer: col_a(0x12, 0x0e, 0x0c, 180),
+            footer: col_a(0x0e, 0x0b, 0x09, 210),
+            stroke: col_a(0xff, 0x96, 0x50, 55),
+            text: col(0xf3, 0xec, 0xe6),
+            weak: col(0xa3, 0x93, 0x85),
+            track: white(22),
+            window_fill: col(0x26, 0x20, 0x1d),
+            extreme: col(0x14, 0x10, 0x0e),
+            inactive: col(0x3a, 0x31, 0x2d),
+            hovered: col(0x4c, 0x40, 0x3a),
+            accent: col(0xff, 0x8a, 0x3d),
+            ink: col(0x1c, 0x12, 0x0a),
+            pause: col(0xf9, 0x73, 0x16),
+            cancel: col(0xc2, 0x2b, 0x1f),
+            underline: col(0xff, 0x8a, 0x3d),
+            border: col_a(0x9a, 0x62, 0x3c, 150),
+            btn: [
+                col(0xff, 0xa6, 0x5a),
+                col(0xf9, 0x73, 0x16),
+                col(0xc2, 0x41, 0x0c),
+            ],
+            bar: [
+                col(0xb4, 0x3c, 0x0c),
+                col(0xf9, 0x73, 0x16),
+                col(0xfd, 0xd1, 0x6a),
+            ],
+            total: [
+                col(0xc2, 0x41, 0x0c),
+                col(0xf9, 0x73, 0x16),
+                col(0xfd, 0xb4, 0x4a),
+            ],
+            spark: [col(0xf9, 0x73, 0x16), col(0xfd, 0xb4, 0x4a)],
+            glow: col(0xff, 0x9a, 0x3c),
+            core: col(0xff, 0xf1, 0xc9),
+            tail: col(0xff, 0xb8, 0x6b),
+            toast: [
+                col(0x3a, 0x22, 0x14),
+                col(0xf9, 0x73, 0x16),
+                col(0xff, 0xe8, 0xd6),
+            ],
+            backdrop: Backdrop::Embers,
+            tints: [
+                col(0xf9, 0x73, 0x16),
+                col(0xea, 0x58, 0x0c),
+                col(0x7c, 0x2d, 0x12),
+            ],
+            tint_a: [14, 40, 20],
+            tones: [
+                col(0xff, 0x8a, 0x3d),
+                col(0xfd, 0xd1, 0x6a),
+                col(0xef, 0x44, 0x2c),
+            ],
+        },
+        // Quantum Matrix Esmeralda: verde profundo con pistas de circuito
+        4 => Skin {
+            base: col(0x04, 0x10, 0x0c),
+            bg: col_a(0x08, 0x18, 0x14, 150),
+            card: col_a(0x0c, 0x22, 0x1c, 205),
+            elevated: col_a(0x12, 0x30, 0x28, 225),
+            drawer: col_a(0x06, 0x12, 0x0f, 175),
+            footer: col_a(0x05, 0x0e, 0x0c, 205),
+            stroke: col_a(0x34, 0xd3, 0x99, 55),
+            text: col(0xe6, 0xf7, 0xef),
+            weak: col(0x7f, 0xa4, 0x96),
+            track: white(22),
+            window_fill: col(0x0c, 0x22, 0x1c),
+            extreme: col(0x06, 0x10, 0x0d),
+            inactive: col(0x14, 0x32, 0x2a),
+            hovered: col(0x1c, 0x44, 0x3a),
+            accent: col(0x4a, 0xde, 0x80),
+            ink: col(0x04, 0x14, 0x0c),
+            pause: col(0xfa, 0xcc, 0x15),
+            cancel: col(0xef, 0x44, 0x44),
+            underline: col(0x4a, 0xde, 0x80),
+            border: col_a(0x34, 0xd3, 0x99, 90),
+            btn: [
+                col(0x86, 0xef, 0xac),
+                col(0x34, 0xd3, 0x6e),
+                col(0x15, 0x80, 0x3d),
+            ],
+            bar: [
+                col(0x15, 0x80, 0x3d),
+                col(0x34, 0xd3, 0x6e),
+                col(0xb7, 0xf7, 0xd0),
+            ],
+            total: [
+                col(0x15, 0x80, 0x3d),
+                col(0x4a, 0xde, 0x80),
+                col(0xb7, 0xf7, 0xd0),
+            ],
+            spark: [col(0x34, 0xd3, 0x6e), col(0x86, 0xef, 0xac)],
+            glow: col(0x4a, 0xde, 0x80),
+            core: col(0xe8, 0xff, 0xf0),
+            tail: col(0x86, 0xef, 0xac),
+            toast: [
+                col(0x0f, 0x4d, 0x37),
+                col(0x34, 0xd3, 0x99),
+                col(0xe8, 0xff, 0xf4),
+            ],
+            backdrop: Backdrop::Circuit,
+            tints: [
+                col(0x34, 0xd3, 0x6e),
+                col(0x10, 0xb9, 0x81),
+                col(0x06, 0x4e, 0x3b),
+            ],
+            tint_a: [24, 30, 30],
+            tones: [
+                col(0x4a, 0xde, 0x80),
+                col(0x34, 0xd3, 0x99),
+                col(0xb7, 0xf7, 0xd0),
+            ],
+        },
+        // Obsidiana Imperial y Oro: grafito negro con filetes dorados
+        _ => Skin {
+            base: col(0x0c, 0x0c, 0x0f),
+            bg: col_a(0x10, 0x10, 0x14, 150),
+            card: col_a(0x18, 0x18, 0x1e, 210),
+            elevated: col_a(0x24, 0x22, 0x28, 228),
+            drawer: col_a(0x0c, 0x0c, 0x10, 180),
+            footer: col_a(0x0a, 0x0a, 0x0d, 205),
+            stroke: col_a(0xd4, 0xa6, 0x47, 70),
+            text: col(0xf2, 0xea, 0xd9),
+            weak: col(0x9a, 0x92, 0x7f),
+            track: white(22),
+            window_fill: col(0x1c, 0x1c, 0x22),
+            extreme: col(0x0c, 0x0c, 0x10),
+            inactive: col(0x2e, 0x2b, 0x2a),
+            hovered: col(0x42, 0x3c, 0x36),
+            accent: col(0xe6, 0xbe, 0x6a),
+            ink: col(0x1a, 0x13, 0x06),
+            pause: col(0xd4, 0xa6, 0x47),
+            cancel: col(0x8b, 0x22, 0x22),
+            underline: col(0xe6, 0xbe, 0x6a),
+            border: col_a(0xd4, 0xa6, 0x47, 140),
+            btn: [
+                col(0xf3, 0xd5, 0x8f),
+                col(0xd4, 0xa6, 0x47),
+                col(0x9a, 0x74, 0x24),
+            ],
+            bar: [
+                col(0xa1, 0x7a, 0x2e),
+                col(0xe6, 0xbe, 0x6a),
+                col(0xff, 0xe9, 0xb0),
+            ],
+            total: [
+                col(0xa1, 0x7a, 0x2e),
+                col(0xe6, 0xbe, 0x6a),
+                col(0xff, 0xe9, 0xb0),
+            ],
+            spark: [col(0xd4, 0xa6, 0x47), col(0xff, 0xe9, 0xb0)],
+            glow: col(0xf5, 0xc8, 0x6a),
+            core: col(0xff, 0xf4, 0xd6),
+            tail: col(0xf3, 0xd5, 0x8f),
+            toast: [
+                col(0x1c, 0x2a, 0x22),
+                col(0xd4, 0xa6, 0x47),
+                col(0xf2, 0xea, 0xd9),
+            ],
+            backdrop: Backdrop::Dust,
+            tints: [
+                col(0xd4, 0xa6, 0x47),
+                col(0x8a, 0x6a, 0x2a),
+                col(0xd4, 0xa6, 0x47),
+            ],
+            tint_a: [14, 14, 12],
+            tones: [
+                col(0xf5, 0xc8, 0x6a),
+                col(0xe6, 0xbe, 0x6a),
+                col(0xf2, 0xea, 0xd9),
+            ],
+        },
+    }
+}
+
+/// Piel del tema activo (si hay una).
+fn skin() -> Option<Skin> {
+    match SKIN.load(Ordering::Relaxed) {
+        0 => None,
+        id => Some(skin_data(id)),
+    }
+}
+
+/// Colores del aviso flotante (fondo, borde, texto) del tema activo.
+pub fn toast_style() -> Option<[Color32; 3]> {
+    skin().map(|s| s.toast)
 }
 
 /// Ancho de la ventana: Cosmos sigue la proporción de TeraCopy/SuperCopier (≈580 px).
 pub fn win_w() -> f32 {
-    if nebula_active() {
+    if skin_active() {
         580.0
     } else {
         480.0
@@ -56,7 +430,7 @@ pub fn win_w() -> f32 {
 
 /// Alto del contenido de las pestañas del cajón (Cosmos: ventana expandida de ≈580×490).
 pub fn drawer_h() -> f32 {
-    if nebula_active() {
+    if skin_active() {
         165.0
     } else {
         214.0
@@ -65,7 +439,7 @@ pub fn drawer_h() -> f32 {
 
 /// Margen exterior del contenido y de la tarjeta (Cosmos es más apretado para el modo compacto).
 pub fn pad() -> i8 {
-    if nebula_active() {
+    if skin_active() {
         7
     } else {
         10
@@ -74,7 +448,7 @@ pub fn pad() -> i8 {
 
 /// Separación vertical entre bloques.
 pub fn gap() -> f32 {
-    if nebula_active() {
+    if skin_active() {
         6.0
     } else {
         8.0
@@ -84,7 +458,7 @@ pub fn gap() -> f32 {
 /// Ajusta el alto de la ventana de Cosmos a los rangos de diseño:
 /// compacto (detalles ocultos) 265–290 px; expandido (cola visible) 470–510 px.
 pub fn clamp_height(h: f32) -> f32 {
-    if !nebula_active() {
+    if !skin_active() {
         h
     } else if h >= 400.0 {
         h.clamp(470.0, 510.0)
@@ -95,44 +469,32 @@ pub fn clamp_height(h: f32) -> f32 {
 
 /// Botones rellenos con degradado (cobre en KupferUI, dorado en Cosmos).
 pub fn gradient_active() -> bool {
-    kupfer_active() || nebula_active()
+    kupfer_active() || skin_active()
 }
 
 /// Tarjetas de esquinas más redondeadas.
 pub fn round_cards() -> bool {
-    kupfer_active() || nebula_active()
+    kupfer_active() || skin_active()
 }
 
 /// Ámbar de «Pausar» y de los estados en pausa.
 pub fn amber() -> Color32 {
-    if nebula_active() {
-        GOLD
-    } else {
-        YELLOW
-    }
+    skin().map_or(YELLOW, |s| s.pause)
 }
 
 /// Rojo del botón «Cancelar».
 pub fn coral_btn() -> Color32 {
-    if nebula_active() {
-        CORAL
-    } else {
-        RED_BTN
-    }
+    skin().map_or(RED_BTN, |s| s.cancel)
 }
 
 /// Subrayado de la pestaña activa.
 pub fn tab_underline() -> Color32 {
-    if nebula_active() {
-        CYAN
-    } else {
-        accent()
-    }
+    skin().map_or_else(accent, |s| s.underline)
 }
 
-/// Color sólido del fondo de la ventana en Cosmos.
+/// Color sólido del fondo de la ventana de los temas con piel.
 pub fn backdrop_base() -> Color32 {
-    COSMOS_BASE
+    skin().map_or(Color32::BLACK, |s| s.base)
 }
 
 pub fn kupfer_active() -> bool {
@@ -141,8 +503,8 @@ pub fn kupfer_active() -> bool {
 
 /// Color de acento del tema activo.
 pub fn accent() -> Color32 {
-    if nebula_active() {
-        GOLD
+    if let Some(s) = skin() {
+        s.accent
     } else if kupfer_active() {
         COPPER_400
     } else {
@@ -152,8 +514,8 @@ pub fn accent() -> Color32 {
 
 /// Color del texto sobre un botón relleno con el acento.
 pub fn on_accent() -> Color32 {
-    if nebula_active() {
-        COSMOS_INK
+    if let Some(s) = skin() {
+        s.ink
     } else if kupfer_active() {
         INK
     } else {
@@ -163,8 +525,8 @@ pub fn on_accent() -> Color32 {
 
 /// Borde de la ventana sin marco del sistema.
 pub fn window_border(default: Color32) -> Color32 {
-    if nebula_active() {
-        Color32::from_rgba_unmultiplied(0x9a, 0x8c, 0xff, 78)
+    if let Some(s) = skin() {
+        s.border
     } else if kupfer_active() {
         Color32::from_rgba_unmultiplied(0xd9, 0x9b, 0x74, 80)
     } else {
@@ -172,14 +534,14 @@ pub fn window_border(default: Color32) -> Color32 {
     }
 }
 
-/// Botón principal de KupferUI: cobre satinado en degradado.
+/// Botón principal con degradado: cobre en KupferUI, y el color del tema en los temas con piel.
 pub fn copper_button(p: &Painter, rect: Rect, hovered: bool) {
     let light = |c: Color32| if hovered { c.gamma_multiply(1.08) } else { c };
-    let stops = if nebula_active() {
+    let stops = if let Some(s) = skin() {
         [
-            (0.0, light(GOLD_LIGHT)),
-            (0.55, light(GOLD)),
-            (1.0, light(GOLD_DEEP)),
+            (0.0, light(s.btn[0])),
+            (0.55, light(s.btn[1])),
+            (1.0, light(s.btn[2])),
         ]
     } else {
         [
@@ -250,18 +612,18 @@ pub struct Palette {
 }
 
 pub fn palette(dark: bool) -> Palette {
-    if dark && nebula_active() {
-        // paleta de Cosmos: cristal translúcido sobre la nebulosa (el fondo lo pinta `paint_backdrop`)
+    if let (true, Some(k)) = (dark, skin()) {
+        // paleta del tema con piel: cristal translúcido (el fondo lo pinta `paint_backdrop`)
         Palette {
-            bg: Color32::from_rgba_unmultiplied(0x0b, 0x0f, 0x1f, 150),
-            card: Color32::from_rgba_unmultiplied(0x14, 0x1a, 0x36, 205),
-            elevated: Color32::from_rgba_unmultiplied(0x1c, 0x23, 0x45, 225),
-            drawer: Color32::from_rgba_unmultiplied(0x08, 0x0b, 0x19, 175),
-            footer: Color32::from_rgba_unmultiplied(0x06, 0x08, 0x11, 205),
-            card_stroke: Color32::from_rgba_unmultiplied(0x9a, 0xa4, 0xff, 52),
-            text: Color32::from_rgb(0xee, 0xf0, 0xfb),
-            weak: Color32::from_rgb(0x8e, 0x95, 0xb8),
-            track: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 24),
+            bg: k.bg,
+            card: k.card,
+            elevated: k.elevated,
+            drawer: k.drawer,
+            footer: k.footer,
+            card_stroke: k.stroke,
+            text: k.text,
+            weak: k.weak,
+            track: k.track,
         }
     } else if dark && kupfer_active() {
         // paleta de KupferUI: superficies obsidiana y bordes de cobre tenue
@@ -319,7 +681,7 @@ pub fn palette(dark: bool) -> Palette {
 fn visuals(dark: bool) -> egui::Visuals {
     let p = palette(dark);
     let compact = dark && compact_active();
-    let accent = if compact && !kupfer_active() && !nebula_active() {
+    let accent = if compact && !kupfer_active() && !skin_active() {
         COMPACT_ACCENT
     } else {
         accent()
@@ -330,10 +692,10 @@ fn visuals(dark: bool) -> egui::Visuals {
         egui::Visuals::light()
     };
     v.panel_fill = p.bg;
-    v.window_fill = if dark && nebula_active() {
-        Color32::from_rgb(0x10, 0x15, 0x2e) // los diálogos y menús no deben ser translúcidos
-    } else {
-        p.card
+    v.window_fill = match skin() {
+        // los diálogos y menús no deben ser translúcidos
+        Some(k) if dark => k.window_fill,
+        _ => p.card,
     };
     v.extreme_bg_color = if compact {
         Color32::from_rgb(15, 17, 21)
@@ -386,15 +748,15 @@ fn visuals(dark: bool) -> egui::Visuals {
         v.widgets.hovered.bg_fill = Color32::from_rgb(0x2c, 0x32, 0x3b);
         v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
     }
-    if dark && nebula_active() {
-        v.extreme_bg_color = Color32::from_rgb(0x08, 0x0b, 0x18);
-        v.widgets.inactive.bg_fill = Color32::from_rgb(0x1c, 0x22, 0x44);
-        v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
-        v.widgets.hovered.bg_fill = Color32::from_rgb(0x28, 0x30, 0x5c);
-        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
+    if let (true, Some(k)) = (dark, skin()) {
+        v.extreme_bg_color = k.extreme;
+        v.widgets.inactive.bg_fill = k.inactive;
+        v.widgets.inactive.weak_bg_fill = k.inactive;
+        v.widgets.hovered.bg_fill = k.hovered;
+        v.widgets.hovered.weak_bg_fill = k.hovered;
     }
-    let active = if nebula_active() {
-        GOLD_DEEP
+    let active = if let Some(k) = skin() {
+        k.btn[2]
     } else if kupfer_active() {
         COPPER_600
     } else if compact {
@@ -409,21 +771,16 @@ fn visuals(dark: bool) -> egui::Visuals {
 
 /// Aplica el tema elegido y el estilo general.
 pub fn apply(ctx: &egui::Context, pref: ThemePref) {
-    let compact = matches!(
-        pref,
-        ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula
-    );
+    let compact = !matches!(pref, ThemePref::Dark | ThemePref::Light | ThemePref::System);
     COMPACT.store(compact, Ordering::Relaxed);
-    NEBULA.store(pref == ThemePref::Nebula, Ordering::Relaxed);
+    SKIN.store(skin_id(pref), Ordering::Relaxed);
     KUPFER.store(pref == ThemePref::Kupfer, Ordering::Relaxed);
     ctx.set_visuals_of(Theme::Dark, visuals(true));
     ctx.set_visuals_of(Theme::Light, visuals(false));
     ctx.set_theme(match pref {
-        ThemePref::Dark | ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula => {
-            egui::ThemePreference::Dark
-        }
         ThemePref::Light => egui::ThemePreference::Light,
         ThemePref::System => egui::ThemePreference::System,
+        _ => egui::ThemePreference::Dark,
     });
     ctx.all_styles_mut(|s| {
         // Medidas: la variante compacta reduce márgenes, relleno y tamaños de letra.
@@ -480,14 +837,12 @@ pub fn sparkline(painter: &Painter, rect: Rect, samples: &[f32], color: Color32)
             Pos2::new(x, y)
         })
         .collect();
-    // Cosmos: la curva pasa de dorado (izquierda) a cian (derecha)
-    let nebula = nebula_active();
-    let tint = |i: usize| {
-        if nebula {
-            lerp_color(GOLD, CYAN, i as f32 / (n - 1) as f32)
-        } else {
-            color
-        }
+    // temas con piel: la curva pasa de un color a otro (p. ej. dorado → cian en Cosmos)
+    let skin = skin();
+    let nebula = skin.is_some();
+    let tint = |i: usize| match skin {
+        Some(k) => lerp_color(k.spark[0], k.spark[1], i as f32 / (n - 1) as f32),
+        None => color,
     };
     // relleno degradado: opaco arriba (34 %) y casi transparente abajo (2 %), como el SVG del diseño
     let mut mesh = egui::Mesh::default();
@@ -540,34 +895,37 @@ fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32, alpha: u8)
     painter.add(Shape::mesh(mesh));
 }
 
-/// Fondo de Cosmos: espacio profundo, resplandor índigo-violeta y un campo de estrellas fijo.
+/// Fondo de los temas con piel: espacio profundo con resplandores y un motivo propio de cada tema.
 pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
-    painter.rect_filled(rect, radius, COSMOS_BASE);
+    let Some(k) = skin() else {
+        return;
+    };
+    painter.rect_filled(rect, radius, k.base);
     let p = painter.with_clip_rect(rect);
     let (w, h) = (rect.width(), rect.height());
-    // velo de nebulosa: pizarra #0b0f1f hacia abajo, resplandor violeta arriba y cian tenue abajo
+    let m = w.min(h * 1.2);
     glow(
         &p,
         rect.min + egui::vec2(w * 0.28, h * 0.22),
-        w.min(h * 1.2) * 0.62,
-        VIOLET,
-        46,
+        m * 0.62,
+        k.tints[0],
+        k.tint_a[0],
     );
     glow(
         &p,
         rect.min + egui::vec2(w * 0.80, h * 0.78),
-        w.min(h * 1.2) * 0.50,
-        CYAN,
-        22,
+        m * 0.50,
+        k.tints[1],
+        k.tint_a[1],
     );
     glow(
         &p,
         rect.min + egui::vec2(w * 0.60, h * 0.05),
         w.min(h) * 0.35,
-        Color32::from_rgb(0x4f, 0x46, 0xe5),
-        26,
+        k.tints[2],
+        k.tint_a[2],
     );
-    // estrellas: posiciones pseudoaleatorias fijas (relativas al tamaño de la ventana)
+    // posiciones pseudoaleatorias fijas (relativas al tamaño de la ventana)
     let mut seed: u32 = 0x9e37_79b9;
     let mut next = || {
         seed ^= seed << 13;
@@ -575,24 +933,98 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
         seed ^= seed << 5;
         (seed >> 8) as f32 / (1u32 << 24) as f32
     };
-    for i in 0..84u32 {
-        let (u, v, size, lum) = (next(), next(), next(), next());
-        let pos = rect.min + egui::vec2(u * w, v * h);
-        let tone = match i % 11 {
-            0 | 5 => GOLD,
-            3 | 8 => CYAN,
-            _ => Color32::from_rgb(0xdd, 0xe3, 0xff),
-        };
-        let alpha = (50.0 + 150.0 * lum) as u8;
-        let r = 0.45 + size * 0.75;
-        p.circle_filled(pos, r, with_alpha(tone, alpha));
-        if size > 0.93 {
-            // las más brillantes llevan un pequeño halo
-            p.circle_filled(pos, r * 3.2, with_alpha(tone, 16));
+    match k.backdrop {
+        Backdrop::Stars | Backdrop::Dust => {
+            let (count, scale) = if k.backdrop == Backdrop::Stars {
+                (84u32, 1.0_f32)
+            } else {
+                (34, 0.7)
+            };
+            for i in 0..count {
+                let (u, v, size, lum) = (next(), next(), next(), next());
+                let pos = rect.min + egui::vec2(u * w, v * h);
+                let tone = match i % 11 {
+                    0 | 5 => k.tones[0],
+                    3 | 8 => k.tones[1],
+                    _ => k.tones[2],
+                };
+                let alpha = ((50.0 + 150.0 * lum) * scale) as u8;
+                let r = 0.45 + size * 0.75;
+                p.circle_filled(pos, r, with_alpha(tone, alpha));
+                if size > 0.93 {
+                    // las más brillantes llevan un pequeño halo
+                    p.circle_filled(pos, r * 3.2, with_alpha(tone, 16));
+                }
+            }
+        }
+        Backdrop::Grid => {
+            let step = 26.0;
+            let mut x = rect.min.x + step * 0.5;
+            while x < rect.max.x {
+                p.line_segment(
+                    [Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)],
+                    Stroke::new(1.0, with_alpha(k.tones[1], 13)),
+                );
+                x += step;
+            }
+            let mut y = rect.min.y + step * 0.5;
+            while y < rect.max.y {
+                p.line_segment(
+                    [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
+                    Stroke::new(1.0, with_alpha(k.tones[0], 11)),
+                );
+                y += step;
+            }
+            // algunos cruces encendidos
+            for i in 0..9u32 {
+                let gx = (next() * (w / step)).floor() * step + step * 0.5;
+                let gy = (next() * (h / step)).floor() * step + step * 0.5;
+                let tone = if i % 2 == 0 { k.tones[1] } else { k.tones[0] };
+                let c = rect.min + egui::vec2(gx, gy);
+                p.circle_filled(c, 1.6, with_alpha(tone, 120));
+                p.circle_filled(c, 5.0, with_alpha(tone, 18));
+            }
+        }
+        Backdrop::Embers => {
+            for _ in 0..72u32 {
+                let (u, v, size, lum) = (next(), next(), next(), next());
+                // más brasas hacia abajo
+                let pos = rect.min + egui::vec2(u * w, (1.0 - v * v) * h);
+                let tone = if lum > 0.8 {
+                    k.tones[1]
+                } else if lum < 0.15 {
+                    k.tones[2]
+                } else {
+                    k.tones[0]
+                };
+                let r = 0.5 + size * 1.1;
+                p.circle_filled(pos, r, with_alpha(tone, (70.0 + 170.0 * lum) as u8));
+                if size > 0.8 {
+                    p.circle_filled(pos, r * 4.0, with_alpha(tone, 18));
+                }
+            }
+        }
+        Backdrop::Circuit => {
+            let step = 24.0;
+            for _ in 0..14u32 {
+                let sx = (next() * (w / step)).floor() * step;
+                let sy = (next() * (h / step)).floor() * step;
+                let run_x =
+                    ((3.0 + next() * 6.0).floor()) * step * if next() < 0.5 { -1.0 } else { 1.0 };
+                let run_y =
+                    ((2.0 + next() * 3.0).floor()) * step * if next() < 0.5 { -1.0 } else { 1.0 };
+                let a = rect.min + egui::vec2(sx, sy);
+                let b = a + egui::vec2(run_x, 0.0);
+                let c = b + egui::vec2(0.0, run_y);
+                let stroke = Stroke::new(1.0, with_alpha(k.tones[1], 28));
+                p.line_segment([a, b], stroke);
+                p.line_segment([b, c], stroke);
+                p.circle_filled(a, 2.0, with_alpha(k.tones[0], 80));
+                p.circle_stroke(c, 3.0, Stroke::new(1.0, with_alpha(k.tones[0], 80)));
+            }
         }
     }
 }
-
 /// Barra del archivo en curso: 6 px, coral, con el tirador circular luminoso del diseño.
 /// `pulse` anima suavemente el brillo (transferencia activa).
 pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: bool) {
@@ -607,8 +1039,8 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
     // en KupferUI la barra activa lleva degradado de cobre
     let copper = gradient_active() && color == accent();
     if copper {
-        let stops = if nebula_active() {
-            [(0.0, GOLD_DEEP), (0.55, GOLD), (1.0, GOLD_LIGHT)]
+        let stops = if let Some(k) = skin() {
+            [(0.0, k.bar[0]), (0.55, k.bar[1]), (1.0, k.bar[2])]
         } else {
             [(0.0, COPPER_600), (0.5, COPPER_400), (1.0, COPPER_200)]
         };
@@ -623,14 +1055,14 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
         0.7
     };
     let c = Pos2::new(bar.min.x + w.max(h * 0.5), bar.center().y);
-    if nebula_active() && color == accent() {
+    if let (Some(k), true) = (skin(), color == accent()) {
         // nodo cometa: núcleo blanco-cian con halo cian y una estela que se desvanece
         let tail = (c.x - bar.min.x).min(34.0);
         if tail > 4.0 {
             let hh = 2.2;
             let mut mesh = egui::Mesh::default();
-            let clear = with_alpha(GOLD_LIGHT, 0);
-            let hot = with_alpha(Color32::from_rgb(0xc8, 0xf1, 0xff), (170.0 * a) as u8);
+            let clear = with_alpha(k.tail, 0);
+            let hot = with_alpha(k.tail, (170.0 * a) as u8);
             mesh.colored_vertex(Pos2::new(c.x - tail, c.y - hh), clear);
             mesh.colored_vertex(Pos2::new(c.x - tail, c.y + hh), clear);
             mesh.colored_vertex(Pos2::new(c.x, c.y - hh), hot);
@@ -639,9 +1071,9 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
             mesh.add_triangle(1, 3, 2);
             p.add(Shape::mesh(mesh));
         }
-        p.circle_filled(c, 12.0, CYAN.gamma_multiply(0.07 * a));
-        p.circle_filled(c, 8.5, CYAN.gamma_multiply(0.20 * a));
-        p.circle_filled(c, 5.0, Color32::from_rgb(0xe6, 0xfa, 0xff));
+        p.circle_filled(c, 12.0, k.glow.gamma_multiply(0.07 * a));
+        p.circle_filled(c, 8.5, k.glow.gamma_multiply(0.20 * a));
+        p.circle_filled(c, 5.0, k.core);
         p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(220)));
         return;
     }
@@ -669,8 +1101,8 @@ pub fn total_bar(ui: &mut Ui, frac: f32, track: Color32) {
     if w <= 0.0 {
         return;
     }
-    let (c0, c1, c2) = if nebula_active() {
-        (GOLD_DEEP, GOLD, CYAN)
+    let (c0, c1, c2) = if let Some(k) = skin() {
+        (k.total[0], k.total[1], k.total[2])
     } else if kupfer_active() {
         (COPPER_500, COPPER_300, CYAN)
     } else {
@@ -833,6 +1265,37 @@ pub fn paint_icon(p: &Painter, c: Pos2, icon: Icon, col: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_skin_is_complete_and_mapped() {
+        use std::collections::HashSet;
+        let prefs = [
+            ThemePref::Nebula,
+            ThemePref::Neon,
+            ThemePref::Forge,
+            ThemePref::Matrix,
+            ThemePref::Imperial,
+        ];
+        let mut ids = HashSet::new();
+        for pref in prefs {
+            assert!(pref_is_skin(pref));
+            let id = skin_id(pref);
+            assert!(ids.insert(id), "cada tema tiene su propio id");
+            let k = skin_data(id);
+            assert_eq!(k.base.a(), 255, "el fondo base es opaco");
+            assert_eq!(k.window_fill.a(), 255, "los diálogos son opacos");
+            assert_ne!(k.text, k.card, "el texto se distingue de las tarjetas");
+        }
+        for pref in [
+            ThemePref::Dark,
+            ThemePref::Light,
+            ThemePref::System,
+            ThemePref::Compact,
+            ThemePref::Kupfer,
+        ] {
+            assert!(!pref_is_skin(pref));
+        }
+    }
 
     #[test]
     fn icon_has_expected_size_and_transparent_corners() {

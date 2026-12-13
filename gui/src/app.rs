@@ -1104,7 +1104,7 @@ impl App {
                                 ui.end_row();
 
                                 ui.label(K::Theme.tr(lang));
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.selectable_value(
                                         &mut d.theme,
                                         ThemePref::Dark,
@@ -1134,6 +1134,26 @@ impl App {
                                         &mut d.theme,
                                         ThemePref::Nebula,
                                         K::ThemeCosmos.tr(lang),
+                                    );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Neon,
+                                        K::ThemeNeon.tr(lang),
+                                    );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Forge,
+                                        K::ThemeForge.tr(lang),
+                                    );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Matrix,
+                                        K::ThemeMatrix.tr(lang),
+                                    );
+                                    ui.selectable_value(
+                                        &mut d.theme,
+                                        ThemePref::Imperial,
+                                        K::ThemeImperial.tr(lang),
                                     );
                                 });
                                 ui.end_row();
@@ -1571,17 +1591,12 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 for t in self.toasts.iter().rev().take(4) {
-                    // Cosmos: avisos como píldora esmeralda flotante (salvo errores y advertencias)
-                    let pill = theme::nebula_active() && t.color != DANGER && t.color != WARN;
-                    let (fill, stroke, radius, ink) = if pill {
-                        (
-                            Color32::from_rgb(0x11, 0x5e, 0x45),
-                            Color32::from_rgb(0x34, 0xd3, 0x99),
-                            18,
-                            Color32::from_rgb(0xe8, 0xff, 0xf4),
-                        )
-                    } else {
-                        (p.card, t.color, 10, p.text)
+                    // temas con piel: avisos como píldora flotante (salvo errores y advertencias)
+                    let pill =
+                        theme::toast_style().filter(|_| t.color != DANGER && t.color != WARN);
+                    let (fill, stroke, radius, ink) = match pill {
+                        Some([f, s, i]) => (f, s, 18, i),
+                        None => (p.card, t.color, 10, p.text),
                     };
                     egui::Frame::new()
                         .fill(fill)
@@ -1688,7 +1703,7 @@ impl eframe::App for App {
         if self.custom_frame() {
             [0.0, 0.0, 0.0, 0.0] // ventana transparente: las esquinas las redondea el diseño
         } else {
-            let c = if theme::nebula_active() {
+            let c = if theme::skin_active() {
                 theme::backdrop_base()
             } else {
                 palette(true).bg
@@ -1716,7 +1731,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
         self.paint_window_frame(&ctx);
-        if theme::nebula_active() {
+        if theme::skin_active() {
             let radius = if self.custom_frame() {
                 detail::WIN_R_PUB
             } else {

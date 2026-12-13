@@ -159,6 +159,10 @@ strings! {
     ThemeCompact => "Compacto", "Compact";
     ThemeKupfer => "KupferUI", "KupferUI";
     ThemeCosmos => "Cosmos", "Cosmos";
+    ThemeNeon => "Neón Cyberpunk", "Cyberpunk Neon";
+    ThemeForge => "Forja Volcánica", "Molten Forge";
+    ThemeMatrix => "Matrix Esmeralda", "Emerald Matrix";
+    ThemeImperial => "Obsidiana Imperial", "Imperial Obsidian";
     MinimizeToTray => "Al cerrar, seguir en la bandeja del sistema", "Keep running in the system tray when closed";
     StartWithWindows => "Iniciar con Windows", "Start with Windows";
     MaxParallel => "Copias simultáneas", "Simultaneous copies";

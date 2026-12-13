@@ -291,7 +291,7 @@ fn main() -> eframe::Result {
     let start_hidden =
         cfg!(windows) && (cli.minimized || matches!(cli.msg, Some(Msg::Stage { .. })));
     // el tema Cosmos usa la proporción de ventana de TeraCopy/SuperCopier (≈580 px de ancho)
-    let nebula = settings.theme == settings::ThemePref::Nebula;
+    let nebula = theme::pref_is_skin(settings.theme);
     let (start_w, start_h, min_w, min_h) = if nebula {
         (580.0, 280.0, 520.0, 260.0) // Cosmos: compacto 540–580×265–290, mínimo 520×260
     } else {

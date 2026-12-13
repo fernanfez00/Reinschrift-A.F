@@ -19,6 +19,14 @@ pub enum ThemePref {
     Kupfer,
     /// Tema "Cosmos": nebulosa índigo con acentos dorado estelar y cian.
     Nebula,
+    /// Tema "Cyberpunk Neón".
+    Neon,
+    /// Tema "Forja Volcánica".
+    Forge,
+    /// Tema "Quantum Matrix Esmeralda".
+    Matrix,
+    /// Tema "Obsidiana Imperial y Oro".
+    Imperial,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +88,10 @@ impl Settings {
             Some("dark") => ThemePref::Dark,
             Some("kupfer") => ThemePref::Kupfer,
             Some("cosmos") => ThemePref::Nebula,
+            Some("neon") => ThemePref::Neon,
+            Some("forge") => ThemePref::Forge,
+            Some("matrix") => ThemePref::Matrix,
+            Some("imperial") => ThemePref::Imperial,
             _ => d.theme,
         };
         let end_action = match cfg.extra.get("Gui.EndAction").map(String::as_str) {
@@ -137,6 +149,10 @@ impl Settings {
                 ThemePref::Compact => "compact",
                 ThemePref::Kupfer => "kupfer",
                 ThemePref::Nebula => "cosmos",
+                ThemePref::Neon => "neon",
+                ThemePref::Forge => "forge",
+                ThemePref::Matrix => "matrix",
+                ThemePref::Imperial => "imperial",
             }
             .into(),
         );
@@ -195,6 +211,16 @@ mod tests {
         s.theme = ThemePref::Nebula;
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path).theme, ThemePref::Nebula);
+        for pref in [
+            ThemePref::Neon,
+            ThemePref::Forge,
+            ThemePref::Matrix,
+            ThemePref::Imperial,
+        ] {
+            s.theme = pref;
+            s.save_to(&path).unwrap();
+            assert_eq!(Settings::load_from(&path).theme, pref);
+        }
         assert_eq!(back.max_parallel, 3);
         assert_eq!(back.end_action, EndAction::Keep);
         assert!(!back.keep_in_tray);

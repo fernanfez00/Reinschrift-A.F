@@ -2,7 +2,6 @@
 name = "reinschrift-ipc"
 version = "2.2.0"
 edition = "2021"
-description = "Protocolo local entre Reinschrift A.F. (GRe."
- 
- yft o          "L.ac9                       l2  eo              e  ec[
-       elPcl5c1aal(hm,l
+description = "Protocolo local entre Reinschrift A.F. (GUI), el menú contextual y la extensión de shell"
+license = "GPL-2.0-or-later"
+rust-version = "1.95"
