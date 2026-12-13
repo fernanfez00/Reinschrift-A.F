@@ -1128,7 +1128,7 @@ impl App {
                                 ui.end_row();
 
                                 ui.label(K::MaxParallel.tr(lang));
-                                ui.add(egui::DragValue::new(&mut d.max_parallel).range(1..=8));
+                                ui.add(egui::DragValue::new(&mut d.max_parallel).range(1..=100));
                                 ui.end_row();
 
                                 ui.label(K::EndAction.tr(lang));

@@ -14,7 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::Arc;
@@ -269,6 +269,24 @@ pub struct Copier<E: CopyEvents> {
     pause: Arc<AtomicBool>,
 }
 
+/// Carpetas que Windows crea en la raíz de cada unidad y a las que no se puede entrar.
+const PROTECTED_ROOT_DIRS: [&str; 2] = ["$RECYCLE.BIN", "System Volume Information"];
+
+/// `true` si `name` es una de esas carpetas del sistema dentro de la raíz de una unidad
+/// (`parent` es `F:\` o `F:\.`). Al copiar una unidad entera se saltan sin dar error.
+fn is_protected_root_dir(parent: &Path, name: &str) -> bool {
+    let mut parts = parent.components();
+    if parts.any(|c| matches!(c, Component::Normal(_))) {
+        return false;
+    }
+    for dir in PROTECTED_ROOT_DIRS {
+        if name.eq_ignore_ascii_case(dir) {
+            return true;
+        }
+    }
+    false
+}
+
 impl<E: CopyEvents> Copier<E> {
     pub fn new(events: E) -> Self {
         Copier {
@@ -481,6 +499,9 @@ impl<E: CopyEvents> Copier<E> {
 
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
+            if is_protected_root_dir(&src_path, &name) {
+                continue;
+            }
             let ft = match entry.file_type() {
                 Ok(t) => t,
                 Err(e) => {

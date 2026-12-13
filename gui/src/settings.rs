@@ -86,7 +86,7 @@ impl Settings {
             .extra
             .get("Gui.MaxParallel")
             .and_then(|s| s.parse::<usize>().ok())
-            .map(|n| n.clamp(1, 8))
+            .map(|n| n.clamp(1, 100))
             .unwrap_or(d.max_parallel);
         Settings {
             keep_in_tray: flag(&cfg, "Gui.KeepInTray", d.keep_in_tray),
