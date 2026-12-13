@@ -409,7 +409,10 @@ fn visuals(dark: bool) -> egui::Visuals {
 
 /// Aplica el tema elegido y el estilo general.
 pub fn apply(ctx: &egui::Context, pref: ThemePref) {
-    let compact = matches!(pref, ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula);
+    let compact = matches!(
+        pref,
+        ThemePref::Compact | ThemePref::Kupfer | ThemePref::Nebula
+    );
     COMPACT.store(compact, Ordering::Relaxed);
     NEBULA.store(pref == ThemePref::Nebula, Ordering::Relaxed);
     KUPFER.store(pref == ThemePref::Kupfer, Ordering::Relaxed);

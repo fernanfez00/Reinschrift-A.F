@@ -14,7 +14,7 @@ use reinschrift::copier::{MoveTo, QueueCmd};
 use super::*;
 use crate::i18n::fmt;
 use crate::theme::{
-    accent, amber, coral_btn, copper_button, gradient_active, knob_bar, on_accent, paint_icon,
+    accent, amber, copper_button, coral_btn, gradient_active, knob_bar, on_accent, paint_icon,
     round_cards, sparkline, tab_underline, total_bar, Icon,
 };
 
@@ -622,7 +622,8 @@ impl App {
             egui::Frame::new()
                 .inner_margin(Margin::same(crate::theme::pad()))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(crate::theme::gap(), crate::theme::gap());
+                    ui.spacing_mut().item_spacing =
+                        egui::vec2(crate::theme::gap(), crate::theme::gap());
                     self.staged_banner(ui);
                     self.empty_state(ui);
                 });
@@ -644,7 +645,8 @@ impl App {
         egui::Frame::new()
             .inner_margin(Margin::same(crate::theme::pad()))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(crate::theme::gap(), crate::theme::gap());
+                ui.spacing_mut().item_spacing =
+                    egui::vec2(crate::theme::gap(), crate::theme::gap());
                 if views.len() > 1 {
                     self.job_strip(ui, &views);
                 }
