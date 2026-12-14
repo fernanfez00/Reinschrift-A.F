@@ -239,6 +239,36 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
+/// Temas que se ofrecen en Ajustes, en este orden.
+const THEME_CHOICES: [ThemePref; 10] = [
+    ThemePref::Dark,
+    ThemePref::Light,
+    ThemePref::System,
+    ThemePref::Compact,
+    ThemePref::Kupfer,
+    ThemePref::Nebula,
+    ThemePref::Neon,
+    ThemePref::Forge,
+    ThemePref::Matrix,
+    ThemePref::Imperial,
+];
+
+fn theme_label(pref: ThemePref, lang: Lang) -> &'static str {
+    match pref {
+        ThemePref::Dark => K::ThemeDark,
+        ThemePref::Light => K::ThemeLight,
+        ThemePref::System => K::ThemeSystem,
+        ThemePref::Compact => K::ThemeCompact,
+        ThemePref::Kupfer => K::ThemeKupfer,
+        ThemePref::Nebula => K::ThemeCosmos,
+        ThemePref::Neon => K::ThemeNeon,
+        ThemePref::Forge => K::ThemeForge,
+        ThemePref::Matrix => K::ThemeMatrix,
+        ThemePref::Imperial => K::ThemeImperial,
+    }
+    .tr(lang)
+}
+
 // ----------------------------------------------------------------------------- App
 
 impl App {
@@ -1106,58 +1136,17 @@ impl App {
                                 ui.end_row();
 
                                 ui.label(K::Theme.tr(lang));
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Dark,
-                                        K::ThemeDark.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Light,
-                                        K::ThemeLight.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::System,
-                                        K::ThemeSystem.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Compact,
-                                        K::ThemeCompact.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Kupfer,
-                                        K::ThemeKupfer.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Nebula,
-                                        K::ThemeCosmos.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Neon,
-                                        K::ThemeNeon.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Forge,
-                                        K::ThemeForge.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Matrix,
-                                        K::ThemeMatrix.tr(lang),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.theme,
-                                        ThemePref::Imperial,
-                                        K::ThemeImperial.tr(lang),
-                                    );
-                                });
+                                egui::ComboBox::from_id_salt("theme")
+                                    .selected_text(theme_label(d.theme, lang))
+                                    .show_ui(ui, |ui| {
+                                        for pref in THEME_CHOICES {
+                                            ui.selectable_value(
+                                                &mut d.theme,
+                                                pref,
+                                                theme_label(pref, lang),
+                                            );
+                                        }
+                                    });
                                 ui.end_row();
 
                                 ui.label(K::MaxParallel.tr(lang));
@@ -1687,6 +1676,10 @@ impl App {
         let p = palette(ctx.global_style().visuals.dark_mode);
         let rect = ctx.content_rect();
         let top = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("window_border"));
+        if theme::skin_active() {
+            theme::paint_frame(&ctx.layer_painter(top), rect, detail::WIN_R_PUB);
+            return;
+        }
         ctx.layer_painter(top).rect_stroke(
             rect.shrink(0.5),
             detail::WIN_R_PUB,
@@ -1748,7 +1741,12 @@ impl eframe::App for App {
             } else {
                 0
             };
-            theme::paint_backdrop(ui.painter(), ctx.content_rect(), radius);
+            theme::paint_backdrop(
+                ui.painter(),
+                ctx.content_rect(),
+                radius,
+                ctx.input(|i| i.time),
+            );
         }
 
         self.header(ui);
@@ -1767,7 +1765,10 @@ impl eframe::App for App {
         }
         self.toasts_ui(&ctx);
 
-        if self.active_jobs() > 0 {
+        if theme::skin_active() && !self.hidden {
+            // fondos y cometas animados: ~30 fps
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.active_jobs() > 0 {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }

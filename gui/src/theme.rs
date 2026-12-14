@@ -115,6 +115,10 @@ struct Skin {
     tints: [Color32; 3],
     tint_a: [u8; 3],
     tones: [Color32; 3],
+    /// Colores del título, del subtítulo de estado y del total copiado.
+    title: Color32,
+    sub: Color32,
+    big: Color32,
 }
 
 fn col(r: u8, g: u8, b: u8) -> Color32 {
@@ -131,11 +135,11 @@ fn skin_data(id: u8) -> Skin {
         // Cosmos: índigo de medianoche, dorado estelar y cian nebular
         1 => Skin {
             base: col(0x06, 0x08, 0x11),
-            bg: col_a(0x0b, 0x0f, 0x1f, 150),
-            card: col_a(0x14, 0x1a, 0x36, 205),
+            bg: col_a(0x0b, 0x0f, 0x1f, 110),
+            card: col_a(0x14, 0x1a, 0x36, 170),
             elevated: col_a(0x1c, 0x23, 0x45, 225),
-            drawer: col_a(0x08, 0x0b, 0x19, 175),
-            footer: col_a(0x06, 0x08, 0x11, 205),
+            drawer: col_a(0x08, 0x0b, 0x19, 140),
+            footer: col_a(0x06, 0x08, 0x11, 170),
             stroke: col_a(0x9a, 0xa4, 0xff, 52),
             text: col(0xee, 0xf0, 0xfb),
             weak: col(0x8e, 0x95, 0xb8),
@@ -164,17 +168,20 @@ fn skin_data(id: u8) -> Skin {
             ],
             backdrop: Backdrop::Stars,
             tints: [VIOLET, CYAN, col(0x4f, 0x46, 0xe5)],
-            tint_a: [46, 22, 26],
+            tint_a: [60, 30, 34],
             tones: [GOLD, CYAN, col(0xdd, 0xe3, 0xff)],
+            title: col(0xf4, 0xf5, 0xff),
+            sub: col(0xb4, 0xba, 0xd8),
+            big: col(0xf4, 0xf5, 0xff),
         },
         // Cyberpunk Neón: rejilla oscura, rosa y cian eléctricos
         2 => Skin {
             base: col(0x07, 0x0a, 0x16),
-            bg: col_a(0x0a, 0x0e, 0x20, 150),
-            card: col_a(0x0e, 0x14, 0x2c, 205),
+            bg: col_a(0x0a, 0x0e, 0x20, 95),
+            card: col_a(0x0e, 0x14, 0x2c, 165),
             elevated: col_a(0x18, 0x20, 0x42, 225),
-            drawer: col_a(0x07, 0x0a, 0x18, 175),
-            footer: col_a(0x06, 0x08, 0x12, 205),
+            drawer: col_a(0x07, 0x0a, 0x18, 130),
+            footer: col_a(0x06, 0x08, 0x12, 160),
             stroke: col_a(0x38, 0xe8, 0xff, 62),
             text: col(0xee, 0xf4, 0xff),
             weak: col(0x8a, 0x96, 0xc0),
@@ -219,18 +226,21 @@ fn skin_data(id: u8) -> Skin {
                 col(0x6d, 0x28, 0xd9),
                 col(0x38, 0xe8, 0xff),
             ],
-            tint_a: [38, 44, 16],
+            tint_a: [52, 60, 24],
             tones: [
                 col(0xff, 0x3d, 0x7f),
                 col(0x38, 0xe8, 0xff),
                 col(0xdd, 0xe3, 0xff),
             ],
+            title: col(0xf4, 0xf8, 0xff),
+            sub: col(0xb6, 0xc2, 0xe6),
+            big: col(0x38, 0xe8, 0xff),
         },
         // Forja Volcánica: roca oscura y metal al rojo vivo
         3 => Skin {
             base: col(0x12, 0x0f, 0x0d),
-            bg: col_a(0x18, 0x14, 0x12, 160),
-            card: col_a(0x26, 0x20, 0x1e, 215),
+            bg: col_a(0x18, 0x14, 0x12, 120),
+            card: col_a(0x26, 0x20, 0x1e, 200),
             elevated: col_a(0x34, 0x2c, 0x28, 230),
             drawer: col_a(0x12, 0x0e, 0x0c, 180),
             footer: col_a(0x0e, 0x0b, 0x09, 210),
@@ -278,21 +288,24 @@ fn skin_data(id: u8) -> Skin {
                 col(0xea, 0x58, 0x0c),
                 col(0x7c, 0x2d, 0x12),
             ],
-            tint_a: [14, 40, 20],
+            tint_a: [24, 70, 34],
             tones: [
                 col(0xff, 0x8a, 0x3d),
                 col(0xfd, 0xd1, 0x6a),
                 col(0xef, 0x44, 0x2c),
             ],
+            title: col(0xf1, 0xd2, 0xb4),
+            sub: col(0xf0, 0x9a, 0x4c),
+            big: col(0xff, 0xf1, 0xe0),
         },
         // Quantum Matrix Esmeralda: verde profundo con pistas de circuito
         4 => Skin {
             base: col(0x04, 0x10, 0x0c),
-            bg: col_a(0x08, 0x18, 0x14, 150),
-            card: col_a(0x0c, 0x22, 0x1c, 205),
+            bg: col_a(0x08, 0x18, 0x14, 100),
+            card: col_a(0x0c, 0x22, 0x1c, 165),
             elevated: col_a(0x12, 0x30, 0x28, 225),
-            drawer: col_a(0x06, 0x12, 0x0f, 175),
-            footer: col_a(0x05, 0x0e, 0x0c, 205),
+            drawer: col_a(0x06, 0x12, 0x0f, 135),
+            footer: col_a(0x05, 0x0e, 0x0c, 165),
             stroke: col_a(0x34, 0xd3, 0x99, 55),
             text: col(0xe6, 0xf7, 0xef),
             weak: col(0x7f, 0xa4, 0x96),
@@ -337,18 +350,21 @@ fn skin_data(id: u8) -> Skin {
                 col(0x10, 0xb9, 0x81),
                 col(0x06, 0x4e, 0x3b),
             ],
-            tint_a: [24, 30, 30],
+            tint_a: [34, 42, 40],
             tones: [
                 col(0x4a, 0xde, 0x80),
                 col(0x34, 0xd3, 0x99),
                 col(0xb7, 0xf7, 0xd0),
             ],
+            title: col(0xe6, 0xf7, 0xef),
+            sub: col(0xa4, 0xc4, 0xb6),
+            big: col(0xf0, 0xfb, 0xf5),
         },
         // Obsidiana Imperial y Oro: grafito negro con filetes dorados
         _ => Skin {
             base: col(0x0c, 0x0c, 0x0f),
-            bg: col_a(0x10, 0x10, 0x14, 150),
-            card: col_a(0x18, 0x18, 0x1e, 210),
+            bg: col_a(0x10, 0x10, 0x14, 115),
+            card: col_a(0x18, 0x18, 0x1e, 185),
             elevated: col_a(0x24, 0x22, 0x28, 228),
             drawer: col_a(0x0c, 0x0c, 0x10, 180),
             footer: col_a(0x0a, 0x0a, 0x0d, 205),
@@ -396,12 +412,15 @@ fn skin_data(id: u8) -> Skin {
                 col(0x8a, 0x6a, 0x2a),
                 col(0xd4, 0xa6, 0x47),
             ],
-            tint_a: [14, 14, 12],
+            tint_a: [22, 22, 18],
             tones: [
                 col(0xf5, 0xc8, 0x6a),
                 col(0xe6, 0xbe, 0x6a),
                 col(0xf2, 0xea, 0xd9),
             ],
+            title: col(0xe9, 0xd5, 0xa8),
+            sub: col(0xd4, 0xa6, 0x47),
+            big: col(0xe6, 0xbe, 0x6a),
         },
     }
 }
@@ -411,6 +430,313 @@ fn skin() -> Option<Skin> {
     match SKIN.load(Ordering::Relaxed) {
         0 => None,
         id => Some(skin_data(id)),
+    }
+}
+
+const K_NEON: u8 = 2;
+const K_FORGE: u8 = 3;
+const K_MATRIX: u8 = 4;
+const K_IMPERIAL: u8 = 5;
+
+fn kind() -> u8 {
+    SKIN.load(Ordering::Relaxed)
+}
+
+pub fn title_color(default: Color32) -> Color32 {
+    skin().map_or(default, |s| s.title)
+}
+
+pub fn sub_color(default: Color32) -> Color32 {
+    skin().map_or(default, |s| s.sub)
+}
+
+pub fn big_color(default: Color32) -> Color32 {
+    skin().map_or(default, |s| s.big)
+}
+
+/// Color principal de los botones rellenos del tema.
+pub fn btn_main() -> Color32 {
+    skin().map_or(accent(), |s| s.btn[1])
+}
+
+/// Texto sobre un botón relleno con degradado.
+pub fn btn_text() -> Color32 {
+    if kind() == K_NEON {
+        Color32::WHITE
+    } else {
+        on_accent()
+    }
+}
+
+/// Color de los iconos de la barra lateral de la cola (None: sin caja, como en Cosmos).
+pub fn tool_tint() -> Option<Color32> {
+    match kind() {
+        K_NEON => skin().map(|s| s.tones[1]),
+        K_FORGE | K_MATRIX | K_IMPERIAL => skin().map(|s| s.accent),
+        _ => None,
+    }
+}
+
+/// Icono de las cajas de ruta: en Neón, cian para el origen y rosa para el destino.
+pub fn pill_icon(default: Color32, dst: bool) -> Color32 {
+    match (kind(), skin()) {
+        (K_NEON, Some(s)) => s.tones[if dst { 0 } else { 1 }],
+        (K_FORGE | K_IMPERIAL, Some(s)) => s.accent,
+        _ => default,
+    }
+}
+
+/// Botones de la fila de controles con contorno luminoso (Neón) en vez de relleno.
+pub fn outline_buttons() -> bool {
+    kind() == K_NEON
+}
+
+/// Fila de la cola en curso: color de fondo y si lleva una franja a la izquierda.
+pub fn row_highlight() -> Option<(Color32, bool)> {
+    let k = skin()?;
+    match kind() {
+        K_FORGE => Some((with_alpha(k.accent, 44), true)),
+        K_IMPERIAL => Some((with_alpha(k.accent, 34), false)),
+        K_NEON => Some((with_alpha(k.tones[1], 20), false)),
+        _ => None,
+    }
+}
+
+/// Brillo suave arriba y sombra abajo, para botones rellenos.
+pub fn gloss(p: &Painter, rect: Rect, radius: u8) {
+    if !skin_active() || kind() == K_NEON {
+        return;
+    }
+    let half = rect.height() * 0.5;
+    let top = Rect::from_min_size(rect.min, egui::vec2(rect.width(), half));
+    let bot = Rect::from_min_max(Pos2::new(rect.min.x, rect.min.y + half), rect.max);
+    p.rect_filled(
+        top,
+        egui::CornerRadius {
+            nw: radius,
+            ne: radius,
+            sw: 0,
+            se: 0,
+        },
+        col_a(255, 255, 255, 34),
+    );
+    p.rect_filled(
+        bot,
+        egui::CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: radius,
+            se: radius,
+        },
+        col_a(0, 0, 0, 40),
+    );
+}
+
+#[derive(Clone, Copy)]
+pub enum Deco {
+    Card,
+    PillSrc,
+    PillDst,
+    Button(Color32),
+    Small(Color32),
+}
+
+fn neon_outline(p: &Painter, rect: Rect, radius: u8, c: Color32) {
+    for (w, a) in [(6.0, 10u8), (3.5, 24), (2.0, 60)] {
+        p.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(w, with_alpha(c, a)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    p.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, with_alpha(c, 215)),
+        egui::StrokeKind::Inside,
+    );
+}
+
+fn bevel(p: &Painter, rect: Rect, r: f32, strength: f32) {
+    let hi = col_a(255, 255, 255, (34.0 * strength) as u8);
+    let lo = col_a(0, 0, 0, (130.0 * strength) as u8);
+    let (a, b) = (rect.min, rect.max);
+    p.line_segment(
+        [Pos2::new(a.x + r, a.y + 1.0), Pos2::new(b.x - r, a.y + 1.0)],
+        Stroke::new(1.0, hi),
+    );
+    p.line_segment(
+        [Pos2::new(a.x + 1.0, a.y + r), Pos2::new(a.x + 1.0, b.y - r)],
+        Stroke::new(1.0, with_alpha(hi, hi.a() / 2)),
+    );
+    p.line_segment(
+        [Pos2::new(a.x + r, b.y - 1.0), Pos2::new(b.x - r, b.y - 1.0)],
+        Stroke::new(1.0, lo),
+    );
+    p.line_segment(
+        [Pos2::new(b.x - 1.0, a.y + r), Pos2::new(b.x - 1.0, b.y - r)],
+        Stroke::new(1.0, with_alpha(lo, lo.a() / 2)),
+    );
+}
+
+/// Acabado propio de cada tema sobre una caja ya pintada (contorno, bisel, filete…).
+pub fn decorate(p: &Painter, rect: Rect, radius: u8, d: Deco) {
+    let Some(k) = skin() else {
+        return;
+    };
+    let r = radius as f32;
+    match kind() {
+        K_NEON => {
+            let c = match d {
+                Deco::Card | Deco::PillSrc => k.tones[1],
+                Deco::PillDst => k.tones[0],
+                Deco::Button(c) | Deco::Small(c) => c,
+            };
+            neon_outline(p, rect, radius, c);
+            if matches!(d, Deco::Card) {
+                // esquinas «recortadas»: cian y rosa alternados
+                let l = 13.0;
+                let (a, b) = (
+                    rect.min + egui::vec2(1.5, 1.5),
+                    rect.max - egui::vec2(1.5, 1.5),
+                );
+                let cy = Stroke::new(2.0, k.tones[1]);
+                let pk = Stroke::new(2.0, k.tones[0]);
+                p.line_segment([a, Pos2::new(a.x + l, a.y)], cy);
+                p.line_segment([a, Pos2::new(a.x, a.y + l)], cy);
+                p.line_segment([Pos2::new(b.x, a.y), Pos2::new(b.x - l, a.y)], pk);
+                p.line_segment([Pos2::new(b.x, a.y), Pos2::new(b.x, a.y + l)], pk);
+                p.line_segment([Pos2::new(a.x, b.y), Pos2::new(a.x + l, b.y)], pk);
+                p.line_segment([Pos2::new(a.x, b.y), Pos2::new(a.x, b.y - l)], pk);
+                p.line_segment([b, Pos2::new(b.x - l, b.y)], cy);
+                p.line_segment([b, Pos2::new(b.x, b.y - l)], cy);
+            }
+        }
+        K_FORGE => {
+            bevel(p, rect, r, if matches!(d, Deco::Card) { 1.0 } else { 0.8 });
+            if matches!(d, Deco::Card) {
+                // veta incandescente en el borde inferior
+                p.line_segment(
+                    [
+                        Pos2::new(rect.min.x + 24.0, rect.max.y - 1.5),
+                        Pos2::new(rect.max.x - 24.0, rect.max.y - 1.5),
+                    ],
+                    Stroke::new(1.0, with_alpha(k.accent, 70)),
+                );
+            }
+        }
+        K_IMPERIAL => {
+            let a = match d {
+                Deco::Card => 150,
+                Deco::PillSrc | Deco::PillDst => 115,
+                Deco::Button(_) => 125,
+                Deco::Small(_) => 95,
+            };
+            p.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0, with_alpha(k.accent, a)),
+                egui::StrokeKind::Inside,
+            );
+            if matches!(d, Deco::Card) {
+                p.rect_stroke(
+                    rect.shrink(3.0),
+                    radius.saturating_sub(2),
+                    Stroke::new(1.0, with_alpha(k.accent, 34)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        K_MATRIX => {
+            let c = match d {
+                Deco::Button(c) | Deco::Small(c) => c,
+                _ => k.accent,
+            };
+            p.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(3.0, with_alpha(c, 14)),
+                egui::StrokeKind::Inside,
+            );
+            p.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(
+                    1.0,
+                    with_alpha(c, if matches!(d, Deco::Card) { 90 } else { 70 }),
+                ),
+                egui::StrokeKind::Inside,
+            );
+        }
+        _ => {
+            // Cosmos: reflejo fino arriba
+            p.line_segment(
+                [
+                    Pos2::new(rect.min.x + r, rect.min.y + 1.0),
+                    Pos2::new(rect.max.x - r, rect.min.y + 1.0),
+                ],
+                Stroke::new(1.0, col_a(255, 255, 255, 16)),
+            );
+        }
+    }
+}
+
+/// Marco de la ventana de cada tema (borde luminoso, doble filete dorado, bisel…).
+pub fn paint_frame(painter: &Painter, rect: Rect, radius: u8) {
+    let Some(k) = skin() else {
+        return;
+    };
+    let r = rect.shrink(0.5);
+    let ins = egui::StrokeKind::Inside;
+    match kind() {
+        K_NEON => {
+            for (w, a) in [(7.0, 10u8), (4.0, 24), (2.2, 70)] {
+                painter.rect_stroke(r, radius, Stroke::new(w, with_alpha(k.tones[1], a)), ins);
+            }
+            painter.rect_stroke(
+                r,
+                radius,
+                Stroke::new(1.2, with_alpha(k.tones[1], 200)),
+                ins,
+            );
+        }
+        K_IMPERIAL => {
+            painter.rect_stroke(r, radius, Stroke::new(1.6, with_alpha(k.accent, 210)), ins);
+            painter.rect_stroke(
+                r.shrink(3.5),
+                radius.saturating_sub(3),
+                Stroke::new(1.0, with_alpha(k.accent, 50)),
+                ins,
+            );
+        }
+        K_FORGE => {
+            painter.rect_stroke(
+                r,
+                radius,
+                Stroke::new(1.4, col_a(0x9a, 0x62, 0x3c, 210)),
+                ins,
+            );
+            painter.rect_stroke(
+                r.shrink(1.6),
+                radius.saturating_sub(1),
+                Stroke::new(1.0, col_a(255, 190, 120, 26)),
+                ins,
+            );
+        }
+        K_MATRIX => {
+            painter.rect_stroke(r, radius, Stroke::new(3.0, with_alpha(k.accent, 16)), ins);
+            painter.rect_stroke(r, radius, Stroke::new(1.0, with_alpha(k.accent, 120)), ins);
+        }
+        _ => {
+            painter.rect_stroke(r, radius, Stroke::new(1.0, k.border), ins);
+            painter.rect_stroke(
+                r.shrink(1.5),
+                radius.saturating_sub(1),
+                Stroke::new(1.0, col_a(255, 255, 255, 10)),
+                ins,
+            );
+        }
     }
 }
 
@@ -440,16 +766,25 @@ pub fn drawer_h() -> f32 {
 /// Margen exterior del contenido y de la tarjeta (Cosmos es más apretado para el modo compacto).
 pub fn pad() -> i8 {
     if skin_active() {
-        7
+        6
     } else {
         10
+    }
+}
+
+/// Separación vertical entre las filas de la tarjeta de transferencia.
+pub fn card_gap() -> f32 {
+    if skin_active() {
+        2.0
+    } else {
+        4.0
     }
 }
 
 /// Separación vertical entre bloques.
 pub fn gap() -> f32 {
     if skin_active() {
-        6.0
+        4.0
     } else {
         8.0
     }
@@ -840,6 +1175,24 @@ pub fn sparkline(painter: &Painter, rect: Rect, samples: &[f32], color: Color32)
     // temas con piel: la curva pasa de un color a otro (p. ej. dorado → cian en Cosmos)
     let skin = skin();
     let nebula = skin.is_some();
+    if kind() == K_NEON {
+        let mut gx = rect.min.x;
+        while gx <= rect.max.x {
+            painter.line_segment(
+                [Pos2::new(gx, rect.min.y), Pos2::new(gx, rect.max.y)],
+                Stroke::new(1.0, col_a(0x38, 0xe8, 0xff, 16)),
+            );
+            gx += 12.0;
+        }
+        let mut gy = rect.min.y;
+        while gy <= rect.max.y {
+            painter.line_segment(
+                [Pos2::new(rect.min.x, gy), Pos2::new(rect.max.x, gy)],
+                Stroke::new(1.0, col_a(0x38, 0xe8, 0xff, 16)),
+            );
+            gy += 7.0;
+        }
+    }
     let tint = |i: usize| match skin {
         Some(k) => lerp_color(k.spark[0], k.spark[1], i as f32 / (n - 1) as f32),
         None => color,
@@ -861,7 +1214,8 @@ pub fn sparkline(painter: &Painter, rect: Rect, samples: &[f32], color: Color32)
     if nebula {
         for (i, w) in pts.windows(2).enumerate() {
             let mid = lerp_color(tint(i), tint(i + 1), 0.5);
-            painter.line_segment([w[0], w[1]], Stroke::new(1.6, mid));
+            painter.line_segment([w[0], w[1]], Stroke::new(4.5, with_alpha(mid, 34)));
+            painter.line_segment([w[0], w[1]], Stroke::new(1.7, mid));
         }
     } else {
         painter.add(Shape::line(pts, Stroke::new(1.4, color)));
@@ -895,35 +1249,39 @@ fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32, alpha: u8)
     painter.add(Shape::mesh(mesh));
 }
 
-/// Fondo de los temas con piel: espacio profundo con resplandores y un motivo propio de cada tema.
-pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
+/// Fondo de los temas con piel: espacio profundo con resplandores y un motivo animado propio.
+pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8, time: f64) {
     let Some(k) = skin() else {
         return;
     };
+    let t = time as f32;
     painter.rect_filled(rect, radius, k.base);
     let p = painter.with_clip_rect(rect);
     let (w, h) = (rect.width(), rect.height());
     let m = w.min(h * 1.2);
+    // los resplandores «respiran» despacio
+    let breathe = 1.0 + 0.18 * (t * 0.6).sin();
+    let al = |i: usize| (k.tint_a[i] as f32 * breathe).clamp(0.0, 255.0) as u8;
     glow(
         &p,
         rect.min + egui::vec2(w * 0.28, h * 0.22),
         m * 0.62,
         k.tints[0],
-        k.tint_a[0],
+        al(0),
     );
     glow(
         &p,
         rect.min + egui::vec2(w * 0.80, h * 0.78),
         m * 0.50,
         k.tints[1],
-        k.tint_a[1],
+        al(1),
     );
     glow(
         &p,
         rect.min + egui::vec2(w * 0.60, h * 0.05),
         w.min(h) * 0.35,
         k.tints[2],
-        k.tint_a[2],
+        al(2),
     );
     // posiciones pseudoaleatorias fijas (relativas al tamaño de la ventana)
     let mut seed: u32 = 0x9e37_79b9;
@@ -933,27 +1291,65 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
         seed ^= seed << 5;
         (seed >> 8) as f32 / (1u32 << 24) as f32
     };
+    let v2 = egui::vec2;
     match k.backdrop {
         Backdrop::Stars | Backdrop::Dust => {
-            let (count, scale) = if k.backdrop == Backdrop::Stars {
-                (84u32, 1.0_f32)
-            } else {
-                (34, 0.7)
-            };
+            let dust = k.backdrop == Backdrop::Dust;
+            let count = if dust { 44u32 } else { 90 };
             for i in 0..count {
                 let (u, v, size, lum) = (next(), next(), next(), next());
-                let pos = rect.min + egui::vec2(u * w, v * h);
                 let tone = match i % 11 {
                     0 | 5 => k.tones[0],
                     3 | 8 => k.tones[1],
                     _ => k.tones[2],
                 };
-                let alpha = ((50.0 + 150.0 * lum) * scale) as u8;
-                let r = 0.45 + size * 0.75;
+                let (pos, base) = if dust {
+                    // polvo dorado que sube muy despacio
+                    let y = (v * h - t * (3.0 + size * 6.0)).rem_euclid(h);
+                    let x = u * w + (t * 0.4 + lum * 6.0).sin() * 5.0;
+                    (rect.min + v2(x, y), 0.75)
+                } else {
+                    (rect.min + v2(u * w, v * h), 1.0)
+                };
+                let tw = 0.62 + 0.38 * (t * (0.7 + size * 2.2) + lum * 30.0).sin();
+                let alpha = ((50.0 + 150.0 * lum) * base * tw).clamp(0.0, 255.0) as u8;
+                let r = 0.45 + size * 0.8;
                 p.circle_filled(pos, r, with_alpha(tone, alpha));
-                if size > 0.93 {
-                    // las más brillantes llevan un pequeño halo
-                    p.circle_filled(pos, r * 3.2, with_alpha(tone, 16));
+                if size > 0.9 {
+                    p.circle_filled(pos, r * 3.4, with_alpha(tone, alpha / 9));
+                }
+            }
+            if dust {
+                // destello que cruza la ventana cada 9 s
+                let ph = (t % 9.0) / 9.0;
+                let x = rect.min.x + ph * (w + 160.0) - 80.0;
+                let mut mesh = egui::Mesh::default();
+                let (y0, y1) = (rect.min.y, rect.max.y);
+                let edge = with_alpha(k.tones[2], 0);
+                let mid = with_alpha(k.tones[2], 13);
+                for (xx, c) in [(x - 55.0, edge), (x, mid), (x + 55.0, edge)] {
+                    mesh.colored_vertex(Pos2::new(xx, y0), c);
+                    mesh.colored_vertex(Pos2::new(xx, y1), c);
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(1, 3, 2);
+                mesh.add_triangle(2, 3, 4);
+                mesh.add_triangle(3, 5, 4);
+                p.add(Shape::mesh(mesh));
+            } else {
+                // estrella fugaz cada 11 s
+                let ph = (t % 11.0) / 1.1;
+                if ph < 1.0 {
+                    let head = rect.min + v2(w * (0.95 - ph * 0.55), h * (0.06 + ph * 0.35));
+                    for s in 0..9 {
+                        let f = s as f32 / 9.0;
+                        let a = ((1.0 - f) * (1.0 - ph * 0.6) * 210.0) as u8;
+                        p.circle_filled(
+                            head + v2(f * 38.0, -f * 22.0),
+                            1.4 * (1.0 - f) + 0.3,
+                            with_alpha(k.tones[2], a),
+                        );
+                    }
                 }
             }
         }
@@ -963,7 +1359,7 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
             while x < rect.max.x {
                 p.line_segment(
                     [Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)],
-                    Stroke::new(1.0, with_alpha(k.tones[1], 13)),
+                    Stroke::new(1.0, with_alpha(k.tones[1], 18)),
                 );
                 x += step;
             }
@@ -971,25 +1367,70 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
             while y < rect.max.y {
                 p.line_segment(
                     [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
-                    Stroke::new(1.0, with_alpha(k.tones[0], 11)),
+                    Stroke::new(1.0, with_alpha(k.tones[0], 15)),
                 );
                 y += step;
             }
-            // algunos cruces encendidos
-            for i in 0..9u32 {
+            // barrido: una franja cian que baja por la rejilla
+            let sy = rect.min.y + (t * 38.0) % (h + 90.0) - 45.0;
+            let mut mesh = egui::Mesh::default();
+            let clear = with_alpha(k.tones[1], 0);
+            let hot = with_alpha(k.tones[1], 30);
+            mesh.colored_vertex(Pos2::new(rect.min.x, sy - 48.0), clear);
+            mesh.colored_vertex(Pos2::new(rect.max.x, sy - 48.0), clear);
+            mesh.colored_vertex(Pos2::new(rect.min.x, sy), hot);
+            mesh.colored_vertex(Pos2::new(rect.max.x, sy), hot);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 3, 2);
+            p.add(Shape::mesh(mesh));
+            p.line_segment(
+                [Pos2::new(rect.min.x, sy), Pos2::new(rect.max.x, sy)],
+                Stroke::new(1.0, with_alpha(k.tones[1], 80)),
+            );
+            // cruces encendidos que laten
+            for i in 0..10u32 {
                 let gx = (next() * (w / step)).floor() * step + step * 0.5;
                 let gy = (next() * (h / step)).floor() * step + step * 0.5;
                 let tone = if i % 2 == 0 { k.tones[1] } else { k.tones[0] };
-                let c = rect.min + egui::vec2(gx, gy);
-                p.circle_filled(c, 1.6, with_alpha(tone, 120));
-                p.circle_filled(c, 5.0, with_alpha(tone, 18));
+                let pulse = 0.55 + 0.45 * (t * 1.6 + i as f32 * 1.7).sin();
+                let c = rect.min + v2(gx, gy);
+                p.circle_filled(c, 1.7, with_alpha(tone, (190.0 * pulse) as u8));
+                p.circle_filled(c, 6.0, with_alpha(tone, (34.0 * pulse) as u8));
             }
         }
         Backdrop::Embers => {
-            for _ in 0..72u32 {
+            // roca: motas tenues
+            for _ in 0..110u32 {
                 let (u, v, size, lum) = (next(), next(), next(), next());
-                // más brasas hacia abajo
-                let pos = rect.min + egui::vec2(u * w, (1.0 - v * v) * h);
+                let tone = if lum > 0.5 {
+                    col_a(255, 210, 170, 0)
+                } else {
+                    col_a(0, 0, 0, 0)
+                };
+                p.circle_filled(
+                    rect.min + v2(u * w, v * h),
+                    0.5 + size * 1.1,
+                    with_alpha(tone, if lum > 0.5 { 9 } else { 40 }),
+                );
+            }
+            // fuego del fondo, que parpadea
+            glow(
+                &p,
+                rect.min + v2(w * 0.5, h * 1.02),
+                w * 0.8,
+                k.tints[1],
+                (44.0 + 16.0 * (t * 1.3).sin()) as u8,
+            );
+            // brasas que suben
+            for _ in 0..70u32 {
+                let (u, v, size, lum) = (next(), next(), next(), next());
+                let speed = 8.0 + size * 24.0;
+                let y = rect.max.y - (v * h + t * speed) % h;
+                let x = rect.min.x + u * w + (t * 0.9 + lum * 20.0).sin() * 7.0;
+                let up = (rect.max.y - y) / h;
+                let flick = 0.65 + 0.35 * (t * (4.0 + size * 6.0) + lum * 50.0).sin();
+                let alpha =
+                    ((70.0 + 170.0 * lum) * (1.0 - up * 0.75) * flick).clamp(0.0, 255.0) as u8;
                 let tone = if lum > 0.8 {
                     k.tones[1]
                 } else if lum < 0.15 {
@@ -997,30 +1438,49 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
                 } else {
                     k.tones[0]
                 };
-                let r = 0.5 + size * 1.1;
-                p.circle_filled(pos, r, with_alpha(tone, (70.0 + 170.0 * lum) as u8));
-                if size > 0.8 {
-                    p.circle_filled(pos, r * 4.0, with_alpha(tone, 18));
+                let r = 0.5 + size * 1.2;
+                p.circle_filled(Pos2::new(x, y), r, with_alpha(tone, alpha));
+                if size > 0.75 {
+                    p.circle_filled(Pos2::new(x, y), r * 4.0, with_alpha(tone, alpha / 10));
                 }
             }
         }
         Backdrop::Circuit => {
             let step = 24.0;
-            for _ in 0..14u32 {
+            for i in 0..16u32 {
                 let sx = (next() * (w / step)).floor() * step;
                 let sy = (next() * (h / step)).floor() * step;
-                let run_x =
-                    ((3.0 + next() * 6.0).floor()) * step * if next() < 0.5 { -1.0 } else { 1.0 };
-                let run_y =
-                    ((2.0 + next() * 3.0).floor()) * step * if next() < 0.5 { -1.0 } else { 1.0 };
-                let a = rect.min + egui::vec2(sx, sy);
-                let b = a + egui::vec2(run_x, 0.0);
-                let c = b + egui::vec2(0.0, run_y);
-                let stroke = Stroke::new(1.0, with_alpha(k.tones[1], 28));
+                let sgn = |r: f32| if r < 0.5 { -1.0 } else { 1.0 };
+                let run_x = (3.0 + next() * 6.0).floor() * step * sgn(next());
+                let run_y = (2.0 + next() * 3.0).floor() * step * sgn(next());
+                let a = rect.min + v2(sx, sy);
+                let b = a + v2(run_x, 0.0);
+                let c = b + v2(0.0, run_y);
+                let stroke = Stroke::new(1.0, with_alpha(k.tones[1], 38));
                 p.line_segment([a, b], stroke);
                 p.line_segment([b, c], stroke);
-                p.circle_filled(a, 2.0, with_alpha(k.tones[0], 80));
-                p.circle_stroke(c, 3.0, Stroke::new(1.0, with_alpha(k.tones[0], 80)));
+                p.circle_filled(a, 2.0, with_alpha(k.tones[0], 90));
+                p.circle_stroke(c, 3.0, Stroke::new(1.0, with_alpha(k.tones[0], 90)));
+                // pulso de datos que recorre la pista
+                let (l1, l2) = ((b - a).length(), (c - b).length());
+                let d = (t * 0.2 + i as f32 * 0.137).fract() * (l1 + l2);
+                for s in 0..5 {
+                    let dd = (d - s as f32 * 7.0).max(0.0);
+                    let pos = if dd <= l1 {
+                        a + (b - a) * (dd / l1.max(1.0))
+                    } else {
+                        b + (c - b) * (((dd - l1) / l2.max(1.0)).min(1.0))
+                    };
+                    let alpha = 235 - s * 48;
+                    p.circle_filled(
+                        pos,
+                        2.1 - s as f32 * 0.3,
+                        with_alpha(k.tones[2], alpha as u8),
+                    );
+                    if s == 0 {
+                        p.circle_filled(pos, 6.5, with_alpha(k.tones[0], 44));
+                    }
+                }
             }
         }
     }
@@ -1028,8 +1488,9 @@ pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8) {
 /// Barra del archivo en curso: 6 px, coral, con el tirador circular luminoso del diseño.
 /// `pulse` anima suavemente el brillo (transferencia activa).
 pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: bool) {
-    let h = 6.0;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 14.0), Sense::hover());
+    let h = if skin_active() { 7.0 } else { 6.0 };
+    let lane = if skin_active() { 11.0 } else { 14.0 };
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), lane), Sense::hover());
     let bar = Rect::from_center_size(rect.center(), egui::vec2(rect.width() - 10.0, h));
     let p = ui.painter();
     p.rect_filled(bar, 3, track);
@@ -1044,7 +1505,21 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
         } else {
             [(0.0, COPPER_600), (0.5, COPPER_400), (1.0, COPPER_200)]
         };
+        if let Some(k) = skin() {
+            // resplandor bajo la barra
+            p.rect_filled(fill.expand(3.0), 6, with_alpha(k.bar[1], 26));
+            p.rect_filled(fill.expand(1.5), 5, with_alpha(k.bar[1], 44));
+        }
         gradient_bar(p, fill, 3.0, stops);
+        if skin_active() {
+            p.line_segment(
+                [
+                    fill.left_top() + egui::vec2(3.0, 1.2),
+                    fill.right_top() + egui::vec2(-3.0, 1.2),
+                ],
+                Stroke::new(1.0, col_a(255, 255, 255, 70)),
+            );
+        }
     } else {
         p.rect_filled(fill, 3, color);
     }
@@ -1056,25 +1531,7 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
     };
     let c = Pos2::new(bar.min.x + w.max(h * 0.5), bar.center().y);
     if let (Some(k), true) = (skin(), color == accent()) {
-        // nodo cometa: núcleo blanco-cian con halo cian y una estela que se desvanece
-        let tail = (c.x - bar.min.x).min(34.0);
-        if tail > 4.0 {
-            let hh = 2.2;
-            let mut mesh = egui::Mesh::default();
-            let clear = with_alpha(k.tail, 0);
-            let hot = with_alpha(k.tail, (170.0 * a) as u8);
-            mesh.colored_vertex(Pos2::new(c.x - tail, c.y - hh), clear);
-            mesh.colored_vertex(Pos2::new(c.x - tail, c.y + hh), clear);
-            mesh.colored_vertex(Pos2::new(c.x, c.y - hh), hot);
-            mesh.colored_vertex(Pos2::new(c.x, c.y + hh), hot);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(1, 3, 2);
-            p.add(Shape::mesh(mesh));
-        }
-        p.circle_filled(c, 12.0, k.glow.gamma_multiply(0.07 * a));
-        p.circle_filled(c, 8.5, k.glow.gamma_multiply(0.20 * a));
-        p.circle_filled(c, 5.0, k.core);
-        p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(220)));
+        comet(p, c, &k, t, a, bar.min.x);
         return;
     }
     // brillo exterior (box-shadow del CSS: 0 0 10px coral y anillo de 2.5 px)
@@ -1090,9 +1547,50 @@ pub fn knob_bar(ui: &mut Ui, frac: f32, color: Color32, track: Color32, pulse: b
     p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(205)));
 }
 
+/// Nodo cometa del extremo de la barra: núcleo, halo, estela y partículas que se desvanecen.
+fn comet(p: &Painter, c: Pos2, k: &Skin, t: f32, a: f32, min_x: f32) {
+    let forge = kind() == K_FORGE;
+    let tail = (c.x - min_x).min(48.0);
+    if tail > 4.0 {
+        let hh = 2.4;
+        let mut mesh = egui::Mesh::default();
+        let clear = with_alpha(k.tail, 0);
+        let hot = with_alpha(k.tail, (175.0 * a) as u8);
+        mesh.colored_vertex(Pos2::new(c.x - tail, c.y - hh), clear);
+        mesh.colored_vertex(Pos2::new(c.x - tail, c.y + hh), clear);
+        mesh.colored_vertex(Pos2::new(c.x, c.y - hh), hot);
+        mesh.colored_vertex(Pos2::new(c.x, c.y + hh), hot);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(1, 3, 2);
+        p.add(Shape::mesh(mesh));
+    }
+    for i in 0..12u32 {
+        let ph = (t * 0.9 + i as f32 / 12.0).fract();
+        let jitter = (((i * 7919) % 13) as f32 - 6.0) * 0.6;
+        let x = c.x - 3.0 - ph * tail.max(20.0);
+        if x < min_x {
+            continue;
+        }
+        let y =
+            c.y + jitter * ph * if forge { -1.5 } else { 0.9 } - if forge { ph * 6.0 } else { 0.0 };
+        let alpha = ((1.0 - ph) * 220.0 * a) as u8;
+        let col = if i % 3 == 0 { k.glow } else { k.tail };
+        p.circle_filled(
+            Pos2::new(x, y),
+            0.7 + (1.0 - ph) * 1.0,
+            with_alpha(col, alpha),
+        );
+    }
+    let big = if forge { 16.0 } else { 12.5 };
+    p.circle_filled(c, big, k.glow.gamma_multiply(0.07 * a));
+    p.circle_filled(c, 8.5, k.glow.gamma_multiply(0.22 * a));
+    p.circle_filled(c, 5.0, k.core);
+    p.circle_stroke(c, 5.0, Stroke::new(1.0, Color32::from_white_alpha(220)));
+}
+
 /// Barra del progreso total: 4,5 px con degradado coral → ámbar.
 pub fn total_bar(ui: &mut Ui, frac: f32, track: Color32) {
-    let h = 4.5;
+    let h = if skin_active() { 5.5 } else { 4.5 };
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, 2, track);
@@ -1127,10 +1625,21 @@ pub fn total_bar(ui: &mut Ui, frac: f32, track: Color32) {
         mesh.add_triangle(b, b + 1, b + 2);
         mesh.add_triangle(b + 1, b + 3, b + 2);
     }
+    if skin_active() {
+        // resplandor bajo la barra
+        let glow_r = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x0 + w, y1));
+        p.rect_filled(glow_r.expand(2.5), 4, with_alpha(c1, 26));
+    }
     p.add(Shape::mesh(mesh));
     // extremos redondeados
     p.circle_filled(Pos2::new(x0 + h * 0.5, rect.center().y), h * 0.5, c0);
     p.circle_filled(Pos2::new(x0 + w - h * 0.5, rect.center().y), h * 0.5, c2);
+    if let Some(k) = skin() {
+        // punta brillante
+        let tip = Pos2::new(x0 + w - h * 0.5, rect.center().y);
+        p.circle_filled(tip, h * 1.3, with_alpha(k.core, 40));
+        p.circle_filled(tip, h * 0.55, with_alpha(k.core, 230));
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -14,7 +14,7 @@ use reinschrift::copier::{MoveTo, QueueCmd};
 use super::*;
 use crate::i18n::fmt;
 use crate::theme::{
-    accent, amber, copper_button, coral_btn, gradient_active, knob_bar, on_accent, paint_icon,
+    self, accent, amber, copper_button, coral_btn, gradient_active, knob_bar, paint_icon,
     round_cards, sparkline, tab_underline, total_bar, Icon,
 };
 
@@ -100,12 +100,19 @@ fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Respon
     let mut fg = fg;
     if fill.is_some() && gradient_active() {
         copper_button(pt, rect, resp.hovered());
-        fg = on_accent();
+        fg = theme::btn_text();
     } else {
         pt.rect_filled(rect, 5, bg);
     }
     if let Some(b) = border {
         pt.rect_stroke(rect, 5, Stroke::new(1.0, b), egui::StrokeKind::Inside);
+    }
+    if theme::skin_active() {
+        let tint = match fill {
+            Some(_) => theme::btn_main(),
+            None => theme::tool_tint().unwrap_or(p.card_stroke),
+        };
+        theme::decorate(pt, rect, 5, theme::Deco::Button(tint));
     }
     pt.text(
         rect.center(),
@@ -144,6 +151,53 @@ fn icon_box(
     resp.on_hover_text(tip)
 }
 
+/// Botón de la barra lateral de la cola: en los temas con caja (Neón, Forja, Matrix, Imperial)
+/// lleva un recuadro con el color del tema; en los demás es un `icon_box` normal.
+fn tool_box(
+    ui: &mut Ui,
+    icon: Icon,
+    tip: &str,
+    color: Option<Color32>,
+    enabled: bool,
+) -> egui::Response {
+    let Some(tint) = theme::tool_tint() else {
+        return icon_box(ui, icon, tip, color, enabled);
+    };
+    let p = palette(ui.visuals().dark_mode);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), sense);
+    let hot = resp.hovered() && enabled;
+    let fill = if hot {
+        blend(p.elevated, tint, 0.25)
+    } else {
+        p.elevated
+    };
+    let pt = ui.painter();
+    pt.rect_filled(
+        rect,
+        4,
+        if enabled {
+            fill
+        } else {
+            fill.gamma_multiply(0.6)
+        },
+    );
+    if enabled {
+        theme::decorate(pt, rect, 4, theme::Deco::Small(tint));
+    }
+    let col = match (enabled, color) {
+        (false, _) => p.weak.gamma_multiply(0.45),
+        (true, Some(c)) => c,
+        (true, None) => tint,
+    };
+    paint_icon(pt, rect.center(), icon, col);
+    resp.on_hover_text(tip)
+}
+
 /// Botón de la fila de controles (27 px): icono + texto.
 fn ctl_button(
     ui: &mut Ui,
@@ -170,9 +224,27 @@ fn ctl_button(
         f = f.gamma_multiply(0.5);
     }
     let pt = ui.painter();
+    let skin = theme::skin_active();
+    let mut fg = fg;
+    if theme::outline_buttons() && border.is_none() {
+        // Neón: fondo oscuro tintado y contorno luminoso del color del botón
+        f = fill.gamma_multiply(if enabled { 0.2 } else { 0.1 });
+        fg = Color32::WHITE;
+    }
     pt.rect_filled(rect, 8, f);
+    if skin && border.is_none() {
+        theme::gloss(pt, rect, 8);
+    }
     if let Some(b) = border {
         pt.rect_stroke(rect, 8, Stroke::new(1.0, b), egui::StrokeKind::Inside);
+    }
+    if skin && enabled {
+        let tint = if border.is_some() {
+            theme::tool_tint().unwrap_or(fill)
+        } else {
+            fill
+        };
+        theme::decorate(pt, rect, 8, theme::Deco::Button(tint));
     }
     paint_icon(pt, egui::pos2(rect.min.x + 15.0, rect.center().y), icon, fg);
     pt.text(
@@ -435,7 +507,12 @@ impl App {
                                     ui.spacing_mut().item_spacing.x = 6.0;
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(self.t(K::AppName)).size(12.0).strong(),
+                                            RichText::new(self.t(K::AppName))
+                                                .size(12.0)
+                                                .strong()
+                                                .color(theme::title_color(
+                                                    ui.visuals().text_color(),
+                                                )),
                                         )
                                         .truncate(),
                                     );
@@ -477,7 +554,7 @@ impl App {
                                 job.append(
                                     &status_txt,
                                     0.0,
-                                    fmt_of(10.5, p.text.gamma_multiply(0.85)),
+                                    fmt_of(10.5, theme::sub_color(p.text.gamma_multiply(0.85))),
                                 );
                                 ui.add(egui::Label::new(job).truncate())
                                     .on_hover_text(status_txt.clone());
@@ -770,11 +847,22 @@ impl App {
             Stroke::new(1.0, p.card_stroke),
             egui::StrokeKind::Inside,
         );
+        let dst = matches!(icon, Icon::Folder);
+        theme::decorate(
+            pt,
+            rect,
+            8,
+            if dst {
+                theme::Deco::PillDst
+            } else {
+                theme::Deco::PillSrc
+            },
+        );
         paint_icon(
             pt,
             egui::pos2(rect.min.x + 15.0, rect.center().y),
             icon,
-            p.weak,
+            theme::pill_icon(p.weak, dst),
         );
         let lab = self.t(label);
         let font = egui::FontId::proportional(11.0);
@@ -860,7 +948,7 @@ impl App {
             0.0
         };
 
-        egui::Frame::new()
+        let card = egui::Frame::new()
             .fill(p.card)
             .stroke(Stroke::new(
                 1.0,
@@ -874,7 +962,7 @@ impl App {
             .inner_margin(Margin::same(crate::theme::pad()))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, theme::card_gap());
 
                 // --- bloque 1: archivo en curso
                 ui.horizontal(|ui| {
@@ -999,7 +1087,12 @@ impl App {
                         return;
                     }
                     ui.spacing_mut().item_spacing.x = 5.0;
-                    ui.label(RichText::new(size_str(v.total_done)).size(17.0).strong());
+                    ui.label(
+                        RichText::new(size_str(v.total_done))
+                            .size(17.0)
+                            .strong()
+                            .color(theme::big_color(ui.visuals().text_color())),
+                    );
                     if done && v.phase == Phase::Finished {
                         ui.label(
                             RichText::new(self.t(K::CopiedDone))
@@ -1060,6 +1153,12 @@ impl App {
                     });
                 });
             });
+        theme::decorate(
+            ui.painter(),
+            card.response.rect,
+            if round_cards() { 16 } else { 12 },
+            theme::Deco::Card,
+        );
     }
 
     /// Fila de controles: Pausar / Saltar / Cancelar y el botón de detalles.
@@ -1286,13 +1385,13 @@ impl App {
                         let lang = self.lang;
                         let tip = move |k: K| k.tr(lang);
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Up, tip(K::MoveUp), None, has_sel).clicked() {
+                            if tool_box(ui, Icon::Up, tip(K::MoveUp), None, has_sel).clicked() {
                                 sh.send(QueueCmd::Move {
                                     ids: ids.clone(),
                                     to: MoveTo::Up,
                                 });
                             }
-                            if icon_box(ui, Icon::Down, tip(K::MoveDown), None, has_sel).clicked() {
+                            if tool_box(ui, Icon::Down, tip(K::MoveDown), None, has_sel).clicked() {
                                 sh.send(QueueCmd::Move {
                                     ids: ids.clone(),
                                     to: MoveTo::Down,
@@ -1300,13 +1399,13 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Top, tip(K::MoveTop), None, has_sel).clicked() {
+                            if tool_box(ui, Icon::Top, tip(K::MoveTop), None, has_sel).clicked() {
                                 sh.send(QueueCmd::Move {
                                     ids: ids.clone(),
                                     to: MoveTo::Top,
                                 });
                             }
-                            if icon_box(ui, Icon::Bottom, tip(K::MoveBottom), None, has_sel)
+                            if tool_box(ui, Icon::Bottom, tip(K::MoveBottom), None, has_sel)
                                 .clicked()
                             {
                                 sh.send(QueueCmd::Move {
@@ -1325,7 +1424,7 @@ impl App {
                             Stroke::new(1.0, p.card_stroke),
                         );
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Plus, tip(K::AddFile), Some(accent()), editing)
+                            if tool_box(ui, Icon::Plus, tip(K::AddFile), Some(accent()), editing)
                                 .clicked()
                             {
                                 let sources = shell::pick_files();
@@ -1336,7 +1435,7 @@ impl App {
                                     });
                                 }
                             }
-                            if icon_box(ui, Icon::Folder, tip(K::AddDir), None, editing).clicked() {
+                            if tool_box(ui, Icon::Folder, tip(K::AddDir), None, editing).clicked() {
                                 if let Some(d) = shell::pick_folder() {
                                     sh.send(QueueCmd::Add {
                                         sources: vec![d],
@@ -1346,7 +1445,7 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Minus, tip(K::Remove), Some(DANGER), has_sel)
+                            if tool_box(ui, Icon::Minus, tip(K::Remove), Some(DANGER), has_sel)
                                 .clicked()
                             {
                                 sh.send(QueueCmd::Remove(ids.clone()));
@@ -1357,7 +1456,7 @@ impl App {
                             } else {
                                 (Icon::Pause, K::HoldSel)
                             };
-                            if icon_box(ui, hi, tip(hk), None, has_sel).clicked() {
+                            if tool_box(ui, hi, tip(hk), None, has_sel).clicked() {
                                 sh.send(QueueCmd::Hold {
                                     ids: ids.clone(),
                                     hold: !all_held,
@@ -1366,12 +1465,12 @@ impl App {
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if icon_box(ui, Icon::Save, tip(K::SaveQueue), None, can_io).clicked() {
+                            if tool_box(ui, Icon::Save, tip(K::SaveQueue), None, can_io).clicked() {
                                 let path = shell::save_file("copia.scl")
                                     .unwrap_or_else(|| paths::data_dir().join("copia.scl"));
                                 sh.send(QueueCmd::Save(path));
                             }
-                            if icon_box(ui, Icon::Load, tip(K::LoadQueue), None, can_io).clicked() {
+                            if tool_box(ui, Icon::Load, tip(K::LoadQueue), None, can_io).clicked() {
                                 if let Some(f) = shell::pick_files().into_iter().next() {
                                     sh.send(QueueCmd::Load(f));
                                 }
@@ -1476,6 +1575,18 @@ impl App {
                             [rect.left_top(), rect.right_top()],
                             Stroke::new(1.0, p.card_stroke.gamma_multiply(0.5)),
                         );
+                    }
+                    if idx == 0 && v.phase == Phase::Copying && !selected {
+                        if let Some((bg, stripe)) = theme::row_highlight() {
+                            ui.painter().rect_filled(rect, 0, bg);
+                            if stripe {
+                                let bar = egui::Rect::from_min_size(
+                                    rect.min,
+                                    egui::vec2(3.0, rect.height()),
+                                );
+                                ui.painter().rect_filled(bar, 0, accent());
+                            }
+                        }
                     }
                     let (status, scol) = if idx == 0 && v.phase == Phase::Copying {
                         (self.t(K::PhaseCopying).to_string(), accent())
