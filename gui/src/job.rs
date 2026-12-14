@@ -260,9 +260,54 @@ struct GuiEvents {
     last_t: Instant,
     last_bytes: i64,
     last_ui: Instant,
+    /// Carpeta de destino (para vigilar el espacio libre mientras se copia).
+    dest: PathBuf,
+    last_space: Instant,
+    /// Tamaño total con el que el usuario ya eligió «Forzar copia» (`-1`: ninguno).
+    forced_total: i64,
+    /// El aviso inicial ya se forzó: se anota el total en el primer sondeo.
+    force_pending: bool,
 }
 
 impl GuiEvents {
+    /// Vigila el espacio libre de la unidad de destino mientras se copia. Si lo que falta por
+    /// copiar no cabe, pregunta si se fuerza la copia (hasta que la unidad se llene) o se cancela.
+    /// Devuelve `false` para cancelar.
+    fn check_space(&mut self, p: &Progress<'_>) -> bool {
+        if self.force_pending {
+            self.force_pending = false;
+            self.forced_total = p.total_size;
+            return true;
+        }
+        let needed = (p.total_size - p.total_copied - p.total_skipped).max(0);
+        if needed == 0 || self.forced_total >= p.total_size {
+            return true;
+        }
+        let Some((free, total)) = fsops::disk_free_space(&self.dest) else {
+            return true;
+        };
+        if free >= needed {
+            return true;
+        }
+        let vol = DiskSpaceWarningVolume {
+            volume: fsops::volume_name(&self.dest),
+            volume_size: total,
+            free_size: free,
+            lack_size: needed - free,
+        };
+        let forced = matches!(
+            self.ask(Prompt::DiskSpace(vec![vol])),
+            Some(Answer::DiskSpace(true))
+        );
+        // tras la pausa del aviso la velocidad medida no es representativa
+        self.last_t = Instant::now();
+        self.last_bytes = p.total_copied;
+        if forced {
+            self.forced_total = p.total_size;
+        }
+        forced
+    }
+
     fn log(&self, action: &str, target: &Path, text: &str) {
         let mut g = self.shared.lock();
         let at = g
@@ -327,10 +372,12 @@ impl CopyEvents for GuiEvents {
     }
 
     fn on_disk_space_warning(&mut self, volumes: &[DiskSpaceWarningVolume]) -> bool {
-        matches!(
+        let forced = matches!(
             self.ask(Prompt::DiskSpace(volumes.to_vec())),
             Some(Answer::DiskSpace(true))
-        )
+        );
+        self.force_pending = forced;
+        forced
     }
 
     fn on_copy_error(&mut self, info: &CopyErrorInfo) -> CopyErrorAction {
@@ -409,6 +456,12 @@ impl CopyEvents for GuiEvents {
     }
 
     fn on_copy_progress(&mut self, p: &Progress<'_>) -> bool {
+        if self.last_space.elapsed() >= Duration::from_secs(2) {
+            self.last_space = Instant::now();
+            if !self.check_space(p) {
+                return false;
+            }
+        }
         // velocidad: media móvil exponencial sobre intervalos de >= 250 ms
         let dt = self.last_t.elapsed();
         if dt >= Duration::from_millis(250) {
@@ -554,6 +607,10 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
         last_t: Instant::now(),
         last_bytes: 0,
         last_ui: Instant::now() - Duration::from_secs(1),
+        dest: spec.dest.clone(),
+        last_space: Instant::now() - Duration::from_secs(10),
+        forced_total: -1,
+        force_pending: false,
     };
     let mut copier = Copier::new(events);
     w.cfg.apply_to(&mut copier, spec.is_move);

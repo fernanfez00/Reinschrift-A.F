@@ -1853,6 +1853,7 @@ dependencies = [
 name = "reinschrift"
 version = "2.2.0"
 dependencies = [
+ "libc",
  "windows-sys 0.59.0",
 ]
 

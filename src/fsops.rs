@@ -544,8 +544,18 @@ mod imp {
         Ok(())
     }
 
-    pub fn disk_free_space(_path: &Path) -> Option<(i64, i64)> {
-        None
+    /// Espacio libre y total del sistema de archivos que contiene `path` (o su primer
+    /// ancestro existente, por si la carpeta de destino aún no se ha creado).
+    pub fn disk_free_space(path: &Path) -> Option<(i64, i64)> {
+        use std::os::unix::ffi::OsStrExt;
+        let existing = path.ancestors().find(|p| p.exists())?;
+        let c = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        let unit = st.f_frsize as i64;
+        Some((st.f_bavail as i64 * unit, st.f_blocks as i64 * unit))
     }
 
     pub fn volume_name(path: &Path) -> String {
@@ -572,5 +582,20 @@ mod imp {
 
     pub fn enable_privilege(_name: &str) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod free_space_tests {
+    use super::*;
+
+    #[test]
+    fn free_space_of_an_existing_and_a_missing_folder() {
+        let tmp = std::env::temp_dir();
+        let (free, total) = disk_free_space(&tmp).expect("el volumen se puede consultar");
+        assert!(total > 0 && free >= 0 && free <= total);
+        // una carpeta de destino que aún no existe usa su primer ancestro existente
+        let missing = tmp.join("reinschrift-no-existe").join("sub");
+        assert_eq!(disk_free_space(&missing).map(|x| x.1), Some(total));
     }
 }

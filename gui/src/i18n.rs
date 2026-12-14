@@ -113,6 +113,8 @@ strings! {
     DiskFree => "libres", "free";
     DiskLack => "faltan", "missing";
     Continue => "Continuar de todos modos", "Continue anyway";
+    ForceCopy => "Forzar copia", "Force copy";
+    DiskHint => "Se copiará hasta que la unidad se llene.", "Copying will continue until the drive is full.";
     NewCopyTitle => "Nueva copia", "New copy";
     AddFiles => "Añadir archivos…", "Add files…";
     AddFolder => "Añadir carpeta…", "Add folder…";

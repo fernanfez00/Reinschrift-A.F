@@ -796,8 +796,9 @@ impl App {
                                 .color(p.text),
                             );
                         }
+                        ui.label(RichText::new(self.t(K::DiskHint)).small().color(p.weak));
                         ui.horizontal(|ui| {
-                            if primary_button(ui, self.t(K::Continue)).clicked() {
+                            if primary_button(ui, self.t(K::ForceCopy)).clicked() {
                                 v.shared.answer(Answer::DiskSpace(true));
                             }
                             if danger_button(ui, self.t(K::Cancel)).clicked() {
