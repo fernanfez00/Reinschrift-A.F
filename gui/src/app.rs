@@ -122,6 +122,7 @@ pub struct App {
     allow_close: bool,
     hidden: bool,
     toasts: Vec<Toast>,
+    phone: crate::mtp::Panel,
     notified: HashSet<u64>,
     apply_all: HashSet<u64>,
     rename_buf: HashMap<u64, (PathBuf, String, String)>,
@@ -286,6 +287,7 @@ impl App {
             allow_close: false,
             hidden: start_hidden,
             toasts: Vec::new(),
+            phone: Default::default(),
             notified: HashSet::new(),
             apply_all: HashSet::new(),
             rename_buf: HashMap::new(),
@@ -1421,7 +1423,7 @@ impl App {
                                 }
                             });
                             ui.checkbox(&mut d.intercept, K::InterceptActive.tr(lang));
-                            ui.checkbox(&mut d.mtp_probe, K::MtpProbe.tr(lang));
+                            ui.checkbox(&mut d.phone, K::PhonePanel.tr(lang));
                             ui.label(
                                 RichText::new(K::InterceptRestart.tr(lang))
                                     .small()
@@ -1510,12 +1512,6 @@ impl App {
             if let Err(e) = self.settings.save() {
                 let m = fill(self.t(K::ToastFail), &e.to_string());
                 self.toast(m, DANGER);
-            }
-            if cfg!(windows) {
-                if let Err(e) = shell::mtp_probe_set(self.settings.mtp_probe) {
-                    let m = fill(self.t(K::ToastFail), &e.to_string());
-                    self.toast(m, DANGER);
-                }
             }
             if cfg!(windows) && shell::autostart_get() != autostart {
                 let _ = shell::autostart_set(autostart);
@@ -1649,7 +1645,11 @@ impl App {
                 .collect()
         });
         if !dropped.is_empty() {
-            self.open_new_copy(dropped);
+            if self.settings.phone && self.phone.open {
+                self.phone.add(dropped);
+            } else {
+                self.open_new_copy(dropped);
+            }
         }
     }
 
@@ -1663,7 +1663,11 @@ impl App {
         if self.settings_dlg.is_some() {
             // tamaño del diálogo de configuración de Reinschrift A.F. (607×394) más el título
             want = want.max(egui::vec2(607.0, 440.0));
-        } else if self.new_copy.is_some() || self.show_about || self.confirm_exit {
+        } else if self.new_copy.is_some()
+            || self.show_about
+            || self.confirm_exit
+            || (self.settings.phone && self.phone.open)
+        {
             want = want.max(egui::vec2(win_w, 440.0));
         }
         if let Some(prev) = self.applied_size {
@@ -1757,6 +1761,10 @@ impl eframe::App for App {
         self.dialog_settings(&ctx);
         self.dialog_about(&ctx);
         self.dialog_exit(&ctx);
+        if self.settings.phone {
+            let spanish = self.lang == Lang::Es;
+            self.phone.show(&ctx, spanish);
+        }
         self.toasts_ui(&ctx);
 
         if self.active_jobs() > 0 {

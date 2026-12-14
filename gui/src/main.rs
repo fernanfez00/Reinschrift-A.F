@@ -6,6 +6,8 @@ mod app;
 mod arke;
 mod i18n;
 mod job;
+#[rustfmt::skip]
+mod mtp;
 mod paths;
 mod settings;
 mod shell;

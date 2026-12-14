@@ -384,7 +384,6 @@ pub unsafe extern "system" fn DllGetClassObject(
         if *rclsid != CLSID_REINSCHRIFT_SHELLEXT {
             return CLASS_E_CLASSNOTAVAILABLE;
         }
-        crate::probe::install_if_enabled();
         let factory: IClassFactory = Factory.into();
         factory.query(riid, ppv)
     })
