@@ -36,6 +36,9 @@ mod other {
     pub fn autostart_get() -> bool {
         false
     }
+    pub fn mtp_probe_set(_on: bool) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "solo Windows"))
+    }
     pub fn autostart_set(_on: bool) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "solo Windows"))
     }
@@ -248,6 +251,13 @@ mod win {
                 std::ptr::null(),
             );
         }
+    }
+
+    /// La extensión de shell lee este valor al cargarse en el Explorador.
+    pub fn mtp_probe_set(on: bool) -> io::Result<()> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu.create_subkey("Software\\Reinschrift")?;
+        key.set_value("MtpProbe", &u32::from(on))
     }
 
     pub fn autostart_get() -> bool {

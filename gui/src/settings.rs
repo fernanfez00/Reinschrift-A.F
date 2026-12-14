@@ -49,6 +49,8 @@ pub struct Settings {
     pub end_action: EndAction,
     /// Interceptar las copias del Explorador (la extensión de shell lo consulta).
     pub intercept: bool,
+    /// Prueba MTP: la extensión anota los destinos de las copias del Explorador.
+    pub mtp_probe: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +64,7 @@ impl Default for Settings {
             max_parallel: 1,
             end_action: EndAction::RemoveIfOk,
             intercept: false,
+            mtp_probe: false,
         }
     }
 }
@@ -109,6 +112,7 @@ impl Settings {
         Settings {
             keep_in_tray: flag(&cfg, "Gui.KeepInTray", d.keep_in_tray),
             intercept: flag(&cfg, "Gui.Intercept", d.intercept),
+            mtp_probe: flag(&cfg, "Gui.MtpProbe", d.mtp_probe),
             lang_pref,
             theme,
             native_frame: flag(&cfg, "Gui.NativeFrame", d.native_frame),
@@ -162,6 +166,7 @@ impl Settings {
         );
         x.insert("Gui.MaxParallel".into(), self.max_parallel.to_string());
         x.insert("Gui.Intercept".into(), (self.intercept as u8).to_string());
+        x.insert("Gui.MtpProbe".into(), (self.mtp_probe as u8).to_string());
         x.insert(
             "Gui.EndAction".into(),
             match self.end_action {

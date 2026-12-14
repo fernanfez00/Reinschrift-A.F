@@ -15,3 +15,5 @@ pub mod logic;
 
 #[cfg(windows)]
 mod com;
+#[cfg(windows)]
+mod probe;

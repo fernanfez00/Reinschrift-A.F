@@ -198,6 +198,7 @@ strings! {
     InterceptTitle => "Interceptación automática de copias", "Automatic copy interception";
     InterceptHelp => "Reinschrift A.F. se hace cargo de lo que arrastres o pegues (Ctrl+V) en una carpeta o unidad del Explorador. Los movimientos dentro del mismo disco no se tocan. Solo actúa mientras Reinschrift A.F. está en marcha (actívalo en «Iniciar con Windows»); si no, el Explorador copia como siempre. También puedes usar «Copiar aquí / Mover aquí con Reinschrift A.F.» al arrastrar con el botón derecho.", "Reinschrift A.F. takes over whatever you drag or paste (Ctrl+V) into a folder or drive in Explorer. Moves within the same disk are left alone. It only acts while Reinschrift A.F. is running (enable “Start with Windows”); otherwise Explorer copies as usual. You can also use “Copy here / Move here with Reinschrift A.F.” when dragging with the right button.";
     InterceptActive => "Interceptación activa", "Interception active";
+    MtpProbe => "Móviles (MTP): prueba de captura, solo observa", "Phones (MTP): capture test, watch only";
     InterceptInstall => "Instalar extensión", "Install extension";
     InterceptUninstall => "Quitar extensión", "Remove extension";
     InterceptInstalled => "Extensión instalada", "Extension installed";

@@ -1421,6 +1421,7 @@ impl App {
                                 }
                             });
                             ui.checkbox(&mut d.intercept, K::InterceptActive.tr(lang));
+                            ui.checkbox(&mut d.mtp_probe, K::MtpProbe.tr(lang));
                             ui.label(
                                 RichText::new(K::InterceptRestart.tr(lang))
                                     .small()
@@ -1509,6 +1510,12 @@ impl App {
             if let Err(e) = self.settings.save() {
                 let m = fill(self.t(K::ToastFail), &e.to_string());
                 self.toast(m, DANGER);
+            }
+            if cfg!(windows) {
+                if let Err(e) = shell::mtp_probe_set(self.settings.mtp_probe) {
+                    let m = fill(self.t(K::ToastFail), &e.to_string());
+                    self.toast(m, DANGER);
+                }
             }
             if cfg!(windows) && shell::autostart_get() != autostart {
                 let _ = shell::autostart_set(autostart);
