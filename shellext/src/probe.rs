@@ -58,11 +58,25 @@ extern "system" {
 
 // posiciones en la tabla de IFileOperation
 const RELEASE: usize = 2;
+const MOVE_ITEM: usize = 14;
 const MOVE_ITEMS: usize = 15;
+const COPY_ITEM: usize = 16;
 const COPY_ITEMS: usize = 17;
+const PERFORM: usize = 21;
 
 type TransferFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
+type ItemFn = unsafe extern "system" fn(
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    *const u16,
+    *mut c_void,
+) -> i32;
+type PerformFn = unsafe extern "system" fn(*mut c_void) -> i32;
 
+static ORIGINAL_MOVE_ONE: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_COPY_ONE: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_PERFORM: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_MOVE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_COPY: AtomicUsize = AtomicUsize::new(0);
 static ONCE: Once = Once::new();
@@ -164,7 +178,40 @@ unsafe extern "system" fn copy_items(
     original(this, items, destination)
 }
 
-unsafe fn replace(table: *mut usize, index: usize, hook: TransferFn, original: &AtomicUsize) {
+unsafe extern "system" fn move_item(
+    this: *mut c_void,
+    item: *mut c_void,
+    destination: *mut c_void,
+    new_name: *const u16,
+    sink: *mut c_void,
+) -> i32 {
+    note("mover uno", destination);
+    let original = ORIGINAL_MOVE_ONE.load(Ordering::SeqCst);
+    let original: ItemFn = std::mem::transmute::<usize, ItemFn>(original);
+    original(this, item, destination, new_name, sink)
+}
+
+unsafe extern "system" fn copy_item(
+    this: *mut c_void,
+    item: *mut c_void,
+    destination: *mut c_void,
+    new_name: *const u16,
+    sink: *mut c_void,
+) -> i32 {
+    note("copiar uno", destination);
+    let original = ORIGINAL_COPY_ONE.load(Ordering::SeqCst);
+    let original: ItemFn = std::mem::transmute::<usize, ItemFn>(original);
+    original(this, item, destination, new_name, sink)
+}
+
+unsafe extern "system" fn perform(this: *mut c_void) -> i32 {
+    log("ejecutar");
+    let original = ORIGINAL_PERFORM.load(Ordering::SeqCst);
+    let original: PerformFn = std::mem::transmute::<usize, PerformFn>(original);
+    original(this)
+}
+
+unsafe fn replace(table: *mut usize, index: usize, hook: usize, original: &AtomicUsize) {
     let slot = table.add(index);
     let size = std::mem::size_of::<usize>();
     let mut old = 0u32;
@@ -174,7 +221,7 @@ unsafe fn replace(table: *mut usize, index: usize, hook: TransferFn, original: &
         return;
     }
     original.store(*slot, Ordering::SeqCst);
-    *slot = hook as usize;
+    *slot = hook;
     let mut ignored = 0u32;
     VirtualProtect(slot.cast(), size, old, &mut ignored);
 }
@@ -198,12 +245,40 @@ unsafe fn hook() {
         return;
     }
     let table = *(object as *const *mut usize);
-    replace(table, MOVE_ITEMS, move_items, &ORIGINAL_MOVE);
-    replace(table, COPY_ITEMS, copy_items, &ORIGINAL_COPY);
+    replace(
+        table,
+        MOVE_ITEM,
+        move_item as ItemFn as usize,
+        &ORIGINAL_MOVE_ONE,
+    );
+    replace(
+        table,
+        MOVE_ITEMS,
+        move_items as TransferFn as usize,
+        &ORIGINAL_MOVE,
+    );
+    replace(
+        table,
+        COPY_ITEM,
+        copy_item as ItemFn as usize,
+        &ORIGINAL_COPY_ONE,
+    );
+    replace(
+        table,
+        COPY_ITEMS,
+        copy_items as TransferFn as usize,
+        &ORIGINAL_COPY,
+    );
+    replace(
+        table,
+        PERFORM,
+        perform as PerformFn as usize,
+        &ORIGINAL_PERFORM,
+    );
     type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
     let release: ReleaseFn = std::mem::transmute::<usize, ReleaseFn>(*table.add(RELEASE));
     release(object);
-    log("prueba MTP activada");
+    log("prueba MTP 2 activada");
 }
 
 /// Instala el enganche una sola vez, solo en el Explorador y solo si el usuario lo activó.
