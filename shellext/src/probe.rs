@@ -95,7 +95,10 @@ fn enabled() -> bool {
 fn in_explorer() -> bool {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case("explorer.exe")))
+        .and_then(|p| {
+            p.file_name()
+                .map(|n| n.eq_ignore_ascii_case("explorer.exe"))
+        })
         .unwrap_or(false)
 }
 
