@@ -1152,7 +1152,18 @@ impl<E: CopyEvents> Copier<E> {
 
         // E/S directa (sin caché del sistema y con escritura al medio): solo con las
         // optimizaciones USB. Si el destino no la admite, se abre de forma normal.
-        let small = src_size <= SMALL_FILE;
+        // «pequeño» llega hasta 1 MiB, salvo que se hayan pedido bloques de menos de 64 KiB
+        let block = if usb {
+            self.usb_block_size
+        } else {
+            self.buffer_size.max(4096)
+        };
+        let small_limit = if block >= 64 * 1024 {
+            SMALL_FILE as u64
+        } else {
+            block as u64
+        };
+        let small = src_size as u64 <= small_limit;
         let (mut dfile, align) = if usb && self.usb_unbuffered && !small {
             match fsops::open_dest(dest, resume, true) {
                 Ok(f) => (f, true),
@@ -1196,7 +1207,7 @@ impl<E: CopyEvents> Copier<E> {
                 (self.buffer_size.max(4096), MAX_WAITING_IO)
             };
 
-            let one_shot = (bufsize as u64).max(SMALL_FILE as u64);
+            let one_shot = (bufsize as u64).max(small_limit);
             if remaining <= one_shot {
                 // Fichero de un solo bloque (lo habitual con muchos ficheros pequeños): se
                 // lee y se escribe aquí mismo, sin crear un hilo lector por fichero.

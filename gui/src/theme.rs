@@ -110,6 +110,7 @@ struct Skin {
     core: Color32,
     tail: Color32,
     /// Aviso flotante: fondo, borde y texto.
+    #[allow(dead_code)]
     toast: [Color32; 3],
     backdrop: Backdrop,
     tints: [Color32; 3],
@@ -741,6 +742,7 @@ pub fn paint_frame(painter: &Painter, rect: Rect, radius: u8) {
 }
 
 /// Colores del aviso flotante (fondo, borde, texto) del tema activo.
+#[allow(dead_code)]
 pub fn toast_style() -> Option<[Color32; 3]> {
     skin().map(|s| s.toast)
 }
