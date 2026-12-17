@@ -152,8 +152,8 @@ pub fn open_source(path: &Path, sequential: bool) -> io::Result<File> {
 }
 
 /// Abre (o crea) un fichero de destino para escribir. Con `resume` no se trunca. Con `direct` se
-/// pide E/S sin caché y con escritura directa al medio (`FILE_FLAG_NO_BUFFERING |
-/// FILE_FLAG_WRITE_THROUGH` en Windows): quien use esto debe escribir con memoria, posiciones y
+/// pide E/S sin caché (`FILE_FLAG_NO_BUFFERING` en
+/// Windows): quien use esto debe escribir con memoria, posiciones y
 /// longitudes alineadas (véase [`crate::usb::IO_ALIGN`]). En otras plataformas `direct` no cambia
 /// nada.
 pub fn open_dest(path: &Path, resume: bool, direct: bool) -> io::Result<File> {
@@ -192,8 +192,8 @@ mod imp {
     use windows_sys::Win32::Storage::FileSystem::{
         BusTypeUsb, CreateFileW, GetDiskFreeSpaceExW, GetDriveTypeW, GetFileAttributesW,
         GetVolumeInformationW, GetVolumePathNameW, SetFileAttributesW, FILE_ATTRIBUTE_NORMAL,
-        FILE_FLAG_NO_BUFFERING, FILE_FLAG_SEQUENTIAL_SCAN, FILE_FLAG_WRITE_THROUGH,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING,
+        FILE_FLAG_NO_BUFFERING, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        INVALID_FILE_ATTRIBUTES, OPEN_EXISTING,
     };
     use windows_sys::Win32::System::Ioctl::{
         PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY,
@@ -353,7 +353,8 @@ mod imp {
     }
 
     pub fn direct_flags(o: &mut OpenOptions) {
-        o.custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
+        // sin «write through»: obligaba a la memoria a confirmar cada bloque y daba tirones
+        o.custom_flags(FILE_FLAG_NO_BUFFERING);
     }
 
     /// Bus del dispositivo de la unidad `X:` (`STORAGE_BUS_TYPE`), si se puede consultar.

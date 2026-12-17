@@ -142,7 +142,11 @@ mod win {
             h,
             SWP_NOACTIVATE,
         );
-        SetWindowRgn(window, CreateRoundRectRgn(0, 0, w + 1, h + 1, px(18), px(18)), 1);
+        SetWindowRgn(
+            window,
+            CreateRoundRectRgn(0, 0, w + 1, h + 1, px(18), px(18)),
+            1,
+        );
         ShowWindow(window, SW_SHOWNOACTIVATE);
     }
 
@@ -279,7 +283,14 @@ mod win {
                 fill(dc, px(W - 44), px(13), px(W - 40), px(27), grey);
             }
             text(dc, px(W - 24), px(11), "✕", grey);
-            fill(dc, px(14), px(HEAD - 1), px(W - 14), px(HEAD), rgb(52, 60, 74));
+            fill(
+                dc,
+                px(14),
+                px(HEAD - 1),
+                px(W - 14),
+                px(HEAD),
+                rgb(52, 60, 74),
+            );
             if s.rows.is_empty() {
                 text(dc, px(14), px(HEAD + 8), "Sin copias activas", grey);
             }

@@ -1330,9 +1330,8 @@ impl<E: CopyEvents> Copier<E> {
                     self.generic_error(&a, dest, &e.to_string());
                 }
             }
-            // con escritura directa los datos ya están en el medio; si no, se vacía la caché
-            // para que quitar la memoria después sea seguro
-            if usb && self.usb_flush && !align {
+            // vaciar cachés para que quitar la memoria después sea seguro
+            if usb && self.usb_flush {
                 if small && self.defer_flush {
                     self.unflushed.push((dest.to_path_buf(), dfile));
                     if self.unflushed.len() >= FLUSH_BATCH {

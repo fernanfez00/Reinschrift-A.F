@@ -481,7 +481,7 @@ impl CopyEvents for GuiEvents {
     }
 
     fn on_copy_progress(&mut self, p: &Progress<'_>) -> bool {
-        if self.last_space.elapsed() >= Duration::from_secs(2) {
+        if self.last_space.elapsed() >= Duration::from_secs(10) {
             self.last_space = Instant::now();
             if !self.check_space(p) {
                 return false;
@@ -676,14 +676,17 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
     }
 
     // una lista recargada desde «pendientes» reutiliza su propio fichero
-    let autosave = w.pending_dir.as_ref().and_then(|dir| match &spec.list_file {
-        Some(l) => l.starts_with(dir).then(|| l.clone()),
-        None => {
-            std::fs::create_dir_all(dir).ok()?;
-            let label = shared.lock().dest_label.clone();
-            Some(pending::new_path(dir, &label, &spec.dest))
-        }
-    });
+    let autosave = w
+        .pending_dir
+        .as_ref()
+        .and_then(|dir| match &spec.list_file {
+            Some(l) => l.starts_with(dir).then(|| l.clone()),
+            None => {
+                std::fs::create_dir_all(dir).ok()?;
+                let label = shared.lock().dest_label.clone();
+                Some(pending::new_path(dir, &label, &spec.dest))
+            }
+        });
     if let Some(p) = &autosave {
         save_pending(&copier, p, &spec);
         copier.events.autosave = Some(p.clone());

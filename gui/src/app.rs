@@ -10,8 +10,7 @@ use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Strok
 
 use reinschrift::common::*;
 use reinschrift::copier::{
-    ActionNames, CollisionInfo, Copier, CopyErrorInfo, CopyEvents, PendingItem,
-    SortOrder,
+    ActionNames, CollisionInfo, Copier, CopyErrorInfo, CopyEvents, PendingItem, SortOrder,
 };
 use reinschrift::fsops;
 use reinschrift::lists::{BaseItem, BaseList};
@@ -783,8 +782,7 @@ impl App {
         for id in to_remove {
             self.mgr.remove(id);
         }
-        self.toasts
-            .retain(|t| t.at.elapsed() < t.ttl());
+        self.toasts.retain(|t| t.at.elapsed() < t.ttl());
 
         // avisos de guardar/cargar lista
         let mut notes = Vec::new();
