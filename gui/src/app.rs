@@ -9,8 +9,12 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Stroke, Ui};
 
 use reinschrift::common::*;
-use reinschrift::copier::{ActionNames, CollisionInfo, CopyErrorInfo, PendingItem};
+use reinschrift::copier::{
+    ActionNames, CollisionInfo, Copier, CopyErrorInfo, CopyEvents, PendingItem,
+    SortOrder,
+};
 use reinschrift::fsops;
+use reinschrift::lists::{BaseItem, BaseList};
 
 use crate::i18n::{fill, Lang, K};
 use crate::job::*;
@@ -31,9 +35,17 @@ pub enum Event {
 }
 
 struct Toast {
+    title: String,
     text: String,
     color: Color32,
     at: Instant,
+}
+
+impl Toast {
+    /// Los errores y preguntas se quedan más tiempo.
+    fn ttl(&self) -> Duration {
+        Duration::from_secs(if self.color == OK { 6 } else { 12 })
+    }
 }
 
 struct NewCopyDlg {
@@ -124,6 +136,14 @@ pub struct App {
     toasts: Vec<Toast>,
     phone: crate::mtp::Panel,
     notified: HashSet<u64>,
+    /// Entradas del registro ya avisadas, por copia.
+    log_seen: HashMap<u64, usize>,
+    /// Copias cuya pregunta actual ya se avisó.
+    prompted: HashSet<u64>,
+    notifier: crate::notify::Notifier,
+    widget: crate::widget::Widget,
+    /// Ventana oculta, minimizada o sin foco: se avisa también con Windows.
+    in_background: bool,
     apply_all: HashSet<u64>,
     rename_buf: HashMap<u64, (PathBuf, String, String)>,
     last_tooltip: Instant,
@@ -132,6 +152,8 @@ pub struct App {
     sel_rows: HashSet<u64>,
     sel_anchor: Option<u64>,
     sel_job: u64,
+    /// Orden elegido en la cola de cada copia.
+    sort_mode: HashMap<u64, SortOrder>,
     tabs: HashMap<u64, detail::DetailTab>,
     collapsed: HashSet<u64>,
     /// Alto del contenido de la vista principal (para ajustar la ventana).
@@ -144,6 +166,29 @@ pub struct App {
 }
 
 // ----------------------------------------------------------------------------- utilidades
+
+/// Guarda como pendiente una copia que todavía estaba en cola.
+fn save_queued(dir: &Path, spec: &JobSpec) {
+    if spec.list_file.is_some() || std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let path = crate::pending::new_path(dir, &fallback_drive_label(&spec.dest), &spec.dest);
+    let mut base = BaseList::new();
+    for s in &spec.sources {
+        base.push(BaseItem::from_path(s));
+    }
+    let mut copier = Copier::new(Quiet);
+    if copier.add_base_list(base, &spec.dest) {
+        let mut data = Vec::new();
+        if copier.save_to_stream(&mut data).is_ok() {
+            let _ = std::fs::write(&path, data);
+        }
+    }
+    crate::pending::write_text(&path, spec, &[]);
+}
+
+struct Quiet;
+impl CopyEvents for Quiet {}
 
 fn action_names(lang: Lang) -> ActionNames {
     match lang {
@@ -319,6 +364,11 @@ impl App {
             toasts: Vec::new(),
             phone: Default::default(),
             notified: HashSet::new(),
+            log_seen: HashMap::new(),
+            prompted: HashSet::new(),
+            notifier: Default::default(),
+            widget: Default::default(),
+            in_background: false,
             apply_all: HashSet::new(),
             rename_buf: HashMap::new(),
             last_tooltip: Instant::now(),
@@ -326,6 +376,7 @@ impl App {
             sel_rows: HashSet::new(),
             sel_anchor: None,
             sel_job: 0,
+            sort_mode: HashMap::new(),
             tabs: HashMap::new(),
             collapsed: HashSet::new(),
             content_h: 0.0,
@@ -336,6 +387,12 @@ impl App {
             _tx: tx,
         };
         app.load_staged();
+        // confirma que el inicio con Windows ha funcionado, aunque no se vea ninguna ventana
+        if app.hidden && std::env::args().any(|a| a == "--minimized") {
+            let text = app.t(K::StartedInTray).to_string();
+            app.notifier
+                .show("Reinschrift A.F.", &text, crate::notify::Level::Info);
+        }
         // procesar lo que ya esté en la cola (p. ej. la orden con la que nos lanzaron)
         cc.egui_ctx.request_repaint();
         app
@@ -347,6 +404,27 @@ impl App {
 
     fn toast(&mut self, text: String, color: Color32) {
         self.toasts.push(Toast {
+            title: String::new(),
+            text,
+            color,
+            at: Instant::now(),
+        });
+    }
+
+    /// Aviso de un evento: tarjeta en la ventana y, si no se está mirando, notificación de Windows.
+    fn notify(&mut self, title: &str, text: String, color: Color32) {
+        if self.in_background {
+            let level = if color == DANGER {
+                crate::notify::Level::Error
+            } else if color == WARN {
+                crate::notify::Level::Warning
+            } else {
+                crate::notify::Level::Info
+            };
+            self.notifier.show(title, &text, level);
+        }
+        self.toasts.push(Toast {
+            title: title.to_string(),
             text,
             color,
             at: Instant::now(),
@@ -416,6 +494,7 @@ impl App {
             cfg: self.settings.cfg.clone(),
             actions: action_names(self.lang),
             repaint: self.repaint.clone(),
+            pending_dir: self.settings.save_pending.then(crate::pending::folder),
         }
     }
 
@@ -441,6 +520,30 @@ impl App {
                     self.selected = Some(id);
                 }
             }
+            Added::Reused(id) => {
+                let seen = self
+                    .mgr
+                    .jobs
+                    .iter()
+                    .find(|j| j.id == id)
+                    .map(|j| j.shared.lock().log_base)
+                    .unwrap_or(0);
+                self.log_seen.insert(id, seen);
+                self.notified.remove(&id);
+                self.prompted.remove(&id);
+                self.apply_all.remove(&id);
+                self.sort_mode.remove(&id);
+                self.rename_buf.remove(&id);
+                self.selected = Some(id);
+                let m = self
+                    .mgr
+                    .jobs
+                    .iter()
+                    .find(|j| j.id == id)
+                    .map(|j| j.spec.title())
+                    .unwrap_or_default();
+                self.notify(self.t(K::NotifQueued), m, OK);
+            }
             Added::Merged(id) => {
                 self.selected = Some(id);
                 let drive = self
@@ -451,7 +554,7 @@ impl App {
                     .map(|j| j.shared.lock().dest_label.clone())
                     .unwrap_or_default();
                 let m = fill(self.t(K::AddedToQueue), &drive);
-                self.toast(m, OK);
+                self.notify(self.t(K::NotifQueued), m, OK);
             }
         }
     }
@@ -499,6 +602,12 @@ impl App {
     }
 
     fn exit_now(&mut self, ctx: &egui::Context) {
+        if self.settings.save_pending {
+            let dir = crate::pending::folder();
+            for j in self.mgr.jobs.iter().filter(|j| !j.started) {
+                save_queued(&dir, &j.spec);
+            }
+        }
         self.mgr.cancel_all();
         // dar un momento a los hilos para borrar copias incompletas
         let t0 = Instant::now();
@@ -554,12 +663,19 @@ impl App {
     }
 
     fn housekeeping(&mut self, ctx: &egui::Context) {
+        self.in_background = self.hidden
+            || ctx.input(|i| {
+                i.viewport().minimized == Some(true) || i.viewport().focused == Some(false)
+            });
+        self.notifier.tick();
+
         // eventos de otros hilos
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Ipc(m) => self.handle_msg(ctx, m),
                 Event::Tray(TrayEvent::Show) => self.show_window(ctx),
                 Event::Tray(TrayEvent::Exit) => self.request_exit(ctx),
+                Event::Tray(TrayEvent::Widget) => self.set_widget(!self.settings.widget),
             }
         }
 
@@ -567,10 +683,59 @@ impl App {
         self.mgr.pump(self.settings.max_parallel, &w);
 
         // avisos al terminar y limpieza automática
+        let lang = self.lang;
         let mut to_remove = Vec::new();
-        let mut toasts = Vec::new();
+        let mut toasts: Vec<(&'static str, String, Color32)> = Vec::new();
         for j in &self.mgr.jobs {
             let g = j.shared.lock();
+
+            // preguntas pendientes: sobrescribir, error, falta de espacio
+            match &g.prompt {
+                Some(p) => {
+                    if self.prompted.insert(j.id) {
+                        toasts.push(match p {
+                            Prompt::Collision(c) => (
+                                K::NotifExists.tr(lang),
+                                fill(K::NotifOverwrite.tr(lang), &file_name(&c.dest)),
+                                WARN,
+                            ),
+                            Prompt::Error(e) if !e.src.exists() => {
+                                (K::NotifNotFound.tr(lang), file_name(&e.src), DANGER)
+                            }
+                            Prompt::Error(e) => (
+                                K::NotifError.tr(lang),
+                                format!("{}: {}", file_name(&e.src), e.text),
+                                DANGER,
+                            ),
+                            Prompt::DiskSpace(_) => {
+                                (K::NotifSpace.tr(lang), g.dest_label.clone(), DANGER)
+                            }
+                        });
+                    }
+                }
+                None => {
+                    self.prompted.remove(&j.id);
+                }
+            }
+
+            // errores anotados en el registro (p. ej. un origen que no se encuentra)
+            let seen = self.log_seen.insert(j.id, g.log.len()).unwrap_or(0);
+            if g.log.len() > seen && g.prompt.is_none() {
+                if let Some(e) = g.log.last() {
+                    let k = if e.target.exists() {
+                        K::NotifError
+                    } else {
+                        K::NotifNotFound
+                    };
+                    let mut text = format!("{}: {}", file_name(&e.target), e.text);
+                    let more = g.log.len() - seen - 1;
+                    if more > 0 {
+                        text.push_str(&format!(" (+{more})"));
+                    }
+                    toasts.push((k.tr(lang), text, DANGER));
+                }
+            }
+
             let done = matches!(g.phase, Phase::Finished | Phase::Cancelled);
             if !done {
                 continue;
@@ -582,7 +747,13 @@ impl App {
                     (_, true) => (K::ToastErrors, WARN),
                     _ => (K::ToastDone, OK),
                 };
-                toasts.push((fill(k.tr(self.lang), &title), c));
+                let head = match k {
+                    K::ToastCancelled => K::NotifCancelled,
+                    K::ToastErrors => K::NotifErrors,
+                    _ => K::NotifDone,
+                };
+                let detail = format!("{title} → {}", g.dest_label);
+                toasts.push((head.tr(self.lang), detail, c));
             }
             let age = g.finished.map(|f| f.elapsed()).unwrap_or_default();
             let per_job = j
@@ -606,14 +777,14 @@ impl App {
                 to_remove.push(j.id);
             }
         }
-        for (t, c) in toasts {
-            self.toast(t, c);
+        for (title, text, c) in toasts {
+            self.notify(title, text, c);
         }
         for id in to_remove {
             self.mgr.remove(id);
         }
         self.toasts
-            .retain(|t| t.at.elapsed() < Duration::from_secs(6));
+            .retain(|t| t.at.elapsed() < t.ttl());
 
         // avisos de guardar/cargar lista
         let mut notes = Vec::new();
@@ -641,6 +812,8 @@ impl App {
                 }
             }
         }
+
+        self.update_widget(ctx);
 
         // CPU / RAM propios (una vez por segundo)
         if self.last_sys.elapsed() >= Duration::from_secs(1) {
@@ -672,6 +845,55 @@ impl App {
             if let Some(t) = &self.tray {
                 t.set_tooltip(&text);
             }
+        }
+    }
+
+    fn set_widget(&mut self, on: bool) {
+        self.settings.widget = on;
+        let _ = self.settings.save();
+        // que el diálogo de ajustes, si está abierto, no lo deshaga al guardar
+        if let Some(d) = &mut self.settings_dlg {
+            d.draft.widget = on;
+        }
+    }
+
+    fn update_widget(&mut self, ctx: &egui::Context) {
+        for e in self.widget.events() {
+            match e {
+                crate::widget::Event::Open => self.show_window(ctx),
+                crate::widget::Event::Close => self.set_widget(false),
+                crate::widget::Event::TogglePause => {
+                    let active: Vec<_> = self.mgr.jobs.iter().filter(|j| !is_done(j)).collect();
+                    let pause = active
+                        .iter()
+                        .any(|j| !j.shared.pause.load(std::sync::atomic::Ordering::Relaxed));
+                    for j in active {
+                        j.shared
+                            .pause
+                            .store(pause, std::sync::atomic::Ordering::Relaxed);
+                        j.shared.cv.notify_all();
+                    }
+                }
+            }
+        }
+        let mut rows = Vec::new();
+        let mut paused = true;
+        for j in self.mgr.jobs.iter().filter(|j| !is_done(j)) {
+            paused &= j.shared.pause.load(std::sync::atomic::Ordering::Relaxed);
+            let g = j.shared.lock();
+            rows.push(crate::widget::Row {
+                drive: crate::pending::drive_letter(&j.spec.dest)
+                    .map_or_else(|| g.dest_label.clone(), |c| format!("{c}:")),
+                percent: (g.fraction() * 100.0) as u32,
+                speed: speed_str(g.speed),
+                eta: g.eta().map_or_else(|| "--:--".into(), format_duration),
+            });
+        }
+        paused &= !rows.is_empty();
+        self.widget.update(self.settings.widget, rows, paused);
+        if self.settings.widget {
+            // los clics del widget se atienden aunque la ventana esté oculta
+            ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
 
@@ -1182,6 +1404,8 @@ impl App {
                             });
                         ui.add_space(6.0);
                         ui.checkbox(&mut d.keep_in_tray, K::MinimizeToTray.tr(lang));
+                        ui.checkbox(&mut d.widget, K::FloatingWidget.tr(lang));
+                        ui.checkbox(&mut d.save_pending, K::SavePending.tr(lang));
                         ui.checkbox(&mut d.native_frame, K::NativeFrame.tr(lang));
                         if cfg!(windows) {
                             ui.checkbox(&mut dlg.autostart, K::StartWithWindows.tr(lang));
@@ -1503,8 +1727,12 @@ impl App {
                 let m = fill(self.t(K::ToastFail), &e.to_string());
                 self.toast(m, DANGER);
             }
-            if cfg!(windows) && shell::autostart_get() != autostart {
-                let _ = shell::autostart_set(autostart);
+            // si está marcado se reescribe siempre, así la ruta queda al día
+            if cfg!(windows) && (autostart || shell::autostart_get()) {
+                if let Err(e) = shell::autostart_set(autostart) {
+                    let m = fill(self.t(K::ToastFail), &e.to_string());
+                    self.toast(m, DANGER);
+                }
             }
         } else if open {
             self.settings_dlg = Some(dlg);
@@ -1579,30 +1807,69 @@ impl App {
             return;
         }
         let p = palette(ctx.global_style().visuals.dark_mode);
+        let mut close = None;
         egui::Area::new(egui::Id::unique("toasts"))
             .anchor(Align2::CENTER_BOTTOM, [0.0, -34.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                for t in self.toasts.iter().rev().take(4) {
-                    // temas con piel: avisos como píldora flotante (salvo errores y advertencias)
-                    let pill =
-                        theme::toast_style().filter(|_| t.color != DANGER && t.color != WARN);
-                    let (fill, stroke, radius, ink) = match pill {
-                        Some([f, s, i]) => (f, s, 18, i),
-                        None => (p.card, t.color, 10, p.text),
-                    };
+                for (i, t) in self.toasts.iter().enumerate().rev().take(3) {
+                    let left = 1.0 - t.at.elapsed().as_secs_f32() / t.ttl().as_secs_f32();
                     egui::Frame::new()
-                        .fill(fill)
-                        .stroke(Stroke::new(1.0, stroke))
-                        .corner_radius(radius)
-                        .inner_margin(Margin::symmetric(12, 8))
+                        .fill(p.card)
+                        .stroke(Stroke::new(1.5, t.color))
+                        .corner_radius(10)
+                        .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
-                            ui.set_max_width(360.0);
-                            ui.label(RichText::new(&t.text).size(11.5).color(ink));
+                            ui.set_width(340.0);
+                            ui.horizontal(|ui| {
+                                let (r, _) = ui.allocate_exact_size(
+                                    egui::vec2(24.0, 24.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(r.center(), 12.0, t.color);
+                                let icon = if t.color == OK {
+                                    "✔"
+                                } else if t.color == DANGER {
+                                    "✖"
+                                } else {
+                                    "!"
+                                };
+                                ui.painter().text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    icon,
+                                    egui::FontId::proportional(14.0),
+                                    Color32::WHITE,
+                                );
+                                ui.vertical(|ui| {
+                                    ui.set_width(270.0);
+                                    if !t.title.is_empty() {
+                                        ui.label(
+                                            RichText::new(&t.title)
+                                                .size(12.5)
+                                                .strong()
+                                                .color(p.text),
+                                        );
+                                    }
+                                    ui.label(RichText::new(&t.text).size(11.0).color(p.text));
+                                });
+                                if ui.small_button("✖").clicked() {
+                                    close = Some(i);
+                                }
+                            });
+                            // barra con el tiempo que le queda al aviso
+                            let (bar, _) = ui.allocate_exact_size(
+                                egui::vec2(340.0 * left.clamp(0.0, 1.0), 2.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(bar, 1.0, t.color);
                         });
                 }
             });
-        ctx.request_repaint_after(Duration::from_millis(500));
+        if let Some(i) = close {
+            self.toasts.remove(i);
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
     }
 
     fn drop_overlay(&mut self, ctx: &egui::Context) {

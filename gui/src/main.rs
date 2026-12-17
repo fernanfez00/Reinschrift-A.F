@@ -8,12 +8,15 @@ mod i18n;
 mod job;
 #[rustfmt::skip]
 mod mtp;
+mod notify;
 mod paths;
+mod pending;
 mod settings;
 mod shell;
 mod sysinfo;
 mod theme;
 mod tray;
+mod widget;
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -242,6 +245,7 @@ fn main() -> eframe::Result {
         Parsed::Exit(code) => std::process::exit(code),
     };
 
+    shell::autostart_repair();
     let settings = settings::Settings::load();
     let flags = Arc::new(ipc::Flags::default());
     flags
@@ -327,6 +331,7 @@ fn main() -> eframe::Result {
                 "Reinschrift A.F.",
                 i18n::K::TrayShow.tr(lang),
                 i18n::K::TrayExit.tr(lang),
+                i18n::K::FloatingWidget.tr(lang),
                 Arc::new(move |ev| {
                     let _ = tray_tx.send(app::Event::Tray(ev));
                     if let Some(c) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {

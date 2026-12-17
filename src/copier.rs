@@ -164,7 +164,25 @@ pub enum QueueCmd {
     Save(PathBuf),
     /// Añadir el contenido de un fichero `.scl`.
     Load(PathBuf),
+    /// Reordenar los pendientes.
+    Sort(SortOrder),
 }
+
+/// Orden de copia de los ficheros pendientes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SortOrder {
+    /// El orden en que se añadieron.
+    #[default]
+    Original,
+    SmallestFirst,
+    LargestFirst,
+}
+
+/// Por debajo de este tamaño un fichero se copia «en corto»: un solo bloque, sin hilo lector,
+/// sin E/S directa y sin reservar espacio antes.
+const SMALL_FILE: i64 = 1024 * 1024;
+/// Ficheros pequeños que se acumulan antes de vaciar la caché de la memoria USB.
+const FLUSH_BATCH: usize = 64;
 
 /// Eventos del copiador. Todos tienen una implementación por defecto
 /// "razonable y no interactiva".
@@ -275,6 +293,12 @@ pub struct Copier<E: CopyEvents> {
     pub usb_flush: bool,
     /// Resultado de la detección de USB por volumen (modo automático).
     usb_cache: HashMap<String, bool>,
+    sort_order: SortOrder,
+    /// Ficheros pequeños escritos en USB cuya caché falta por vaciar (se hace por tandas).
+    unflushed: Vec<(PathBuf, File)>,
+    /// El fichero en curso puede esperar a la tanda (al mover no: el origen se borra ya).
+    defer_flush: bool,
+    last_publish: Instant,
 
     last_base_list_id: i32,
     /// Modo de las tandas añadidas con `AddWithMode`; el resto usa las opciones generales.
@@ -338,6 +362,10 @@ impl<E: CopyEvents> Copier<E> {
             usb_unbuffered: true,
             usb_flush: true,
             usb_cache: HashMap::new(),
+            sort_order: SortOrder::Original,
+            unflushed: Vec::new(),
+            defer_flush: false,
+            last_publish: Instant::now(),
             last_base_list_id: 0,
             list_modes: HashMap::new(),
             throttle_last_time: Instant::now(),
@@ -1051,6 +1079,7 @@ impl<E: CopyEvents> Copier<E> {
         self.current.copied_size = 0;
         self.current.skipped_size = 0;
 
+        self.defer_flush = !self.mode_of(f.base_list_id).is_move;
         let res = self.copy_file_inner(&src, &dest, f.src_size, resume);
         self.current.next_action = CopyAction::NextFile;
         match res {
@@ -1123,7 +1152,8 @@ impl<E: CopyEvents> Copier<E> {
 
         // E/S directa (sin caché del sistema y con escritura al medio): solo con las
         // optimizaciones USB. Si el destino no la admite, se abre de forma normal.
-        let (mut dfile, align) = if usb && self.usb_unbuffered {
+        let small = src_size <= SMALL_FILE;
+        let (mut dfile, align) = if usb && self.usb_unbuffered && !small {
             match fsops::open_dest(dest, resume, true) {
                 Ok(f) => (f, true),
                 Err(_) => (fsops::open_dest(dest, resume, false)?, false),
@@ -1146,7 +1176,10 @@ impl<E: CopyEvents> Copier<E> {
         }
 
         // reservar el tamaño final (menos fragmentación)
-        dfile.set_len(src_size as u64)?;
+        // (en los pequeños no compensa: es una operación más por fichero)
+        if resume || !small {
+            dfile.set_len(src_size as u64)?;
+        }
         dfile.seek(SeekFrom::Start(skipped as u64))?;
 
         let mut result: io::Result<()> = Ok(());
@@ -1163,7 +1196,8 @@ impl<E: CopyEvents> Copier<E> {
                 (self.buffer_size.max(4096), MAX_WAITING_IO)
             };
 
-            if usb && remaining <= bufsize as u64 {
+            let one_shot = (bufsize as u64).max(SMALL_FILE as u64);
+            if remaining <= one_shot {
                 // Fichero de un solo bloque (lo habitual con muchos ficheros pequeños): se
                 // lee y se escribe aquí mismo, sin crear un hilo lector por fichero.
                 let n = remaining as usize;
@@ -1299,12 +1333,41 @@ impl<E: CopyEvents> Copier<E> {
             // con escritura directa los datos ya están en el medio; si no, se vacía la caché
             // para que quitar la memoria después sea seguro
             if usb && self.usb_flush && !align {
-                if let Err(e) = dfile.sync_all() {
+                if small && self.defer_flush {
+                    self.unflushed.push((dest.to_path_buf(), dfile));
+                    if self.unflushed.len() >= FLUSH_BATCH {
+                        self.flush_pending_files();
+                    }
+                } else if let Err(e) = dfile.sync_all() {
                     result = Err(e);
                 }
             }
         }
         result
+    }
+
+    fn flush_pending_files(&mut self) {
+        for (path, file) in std::mem::take(&mut self.unflushed) {
+            if let Err(e) = file.sync_all() {
+                let a = self.action_names.copy.clone();
+                self.generic_error(&a, &path, &e.to_string());
+            }
+        }
+    }
+
+    /// Reordena los pendientes a partir de la posición `min` (el fichero en curso no se toca).
+    fn sort_queue(&mut self, min: usize) {
+        let order = self.sort_order;
+        let items = self.file_list.items.make_contiguous();
+        if min >= items.len() {
+            return;
+        }
+        let tail = &mut items[min..];
+        match order {
+            SortOrder::Original => tail.sort_by_key(|f| f.id),
+            SortOrder::SmallestFirst => tail.sort_by_key(|f| (f.src_size, f.id)),
+            SortOrder::LargestFirst => tail.sort_by_key(|f| (std::cmp::Reverse(f.src_size), f.id)),
+        }
     }
 
     // ------------------------------------------------- edición de la cola
@@ -1370,6 +1433,13 @@ impl<E: CopyEvents> Copier<E> {
                     }
                 }
                 self.add_base_list(base, &dest);
+                if self.sort_order != SortOrder::Original {
+                    self.sort_queue(min);
+                }
+            }
+            QueueCmd::Sort(order) => {
+                self.sort_order = order;
+                self.sort_queue(min);
             }
             QueueCmd::AddWithMode {
                 sources,
@@ -1503,7 +1573,13 @@ impl<E: CopyEvents> Copier<E> {
                 if self.manage_file_action(self.resume_no_age_verification) {
                     self.verify_or_create_dir(None);
 
-                    self.publish_pending();
+                    // con miles de ficheros, publicar la lista en cada uno frena la copia
+                    if self.file_list.items.len() <= 50
+                        || self.last_publish.elapsed() >= Duration::from_millis(150)
+                    {
+                        self.last_publish = Instant::now();
+                        self.publish_pending();
+                    }
 
                     if let Some(f) = self.cur_file() {
                         let (s, d) = (self.src_full(&f), self.dest_full(&f));
@@ -1556,6 +1632,8 @@ impl<E: CopyEvents> Copier<E> {
             // solo borra las carpetas de las tandas que se movían
             self.delete_src_dirs();
         }
+
+        self.flush_pending_files();
 
         RunSummary {
             copied_count: self.copied_count,

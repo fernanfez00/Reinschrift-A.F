@@ -11,6 +11,7 @@ pub use other::*;
 pub enum TrayEvent {
     Show,
     Exit,
+    Widget,
 }
 
 #[cfg(not(windows))]
@@ -31,6 +32,7 @@ mod other {
         _tooltip: &str,
         _show: &str,
         _exit: &str,
+        _widget: &str,
         _on_event: Arc<dyn Fn(TrayEvent) + Send + Sync>,
     ) -> Option<Tray> {
         None
@@ -64,6 +66,7 @@ mod win {
         tooltip: &str,
         show: &str,
         exit: &str,
+        widget: &str,
         on_event: Arc<dyn Fn(TrayEvent) + Send + Sync>,
     ) -> Option<Tray> {
         let icon = Icon::from_rgba(rgba, size, size).ok()?;
@@ -71,9 +74,13 @@ mod win {
         let show_item = MenuItem::new(show, true, None);
         let exit_item = MenuItem::new(exit, true, None);
         menu.append(&show_item).ok()?;
+        let widget_item = MenuItem::new(widget, true, None);
+        menu.append(&widget_item).ok()?;
         menu.append(&PredefinedMenuItem::separator()).ok()?;
         menu.append(&exit_item).ok()?;
         let (show_id, exit_id) = (show_item.id().clone(), exit_item.id().clone());
+
+        let widget_id = widget_item.id().clone();
 
         let cb = on_event.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
@@ -81,6 +88,8 @@ mod win {
                 cb(TrayEvent::Show);
             } else if ev.id == exit_id {
                 cb(TrayEvent::Exit);
+            } else if ev.id == widget_id {
+                cb(TrayEvent::Widget);
             }
         })));
         let cb = on_event;

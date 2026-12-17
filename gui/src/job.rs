@@ -17,6 +17,8 @@ use reinschrift::fsops;
 use reinschrift::lists::{BaseItem, BaseList};
 use reinschrift::usb::UsbMode;
 
+use crate::pending;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Queued,
@@ -126,6 +128,8 @@ pub struct Inner {
     pub started: Option<Instant>,
     pub finished: Option<Instant>,
     pub log: Vec<LogEntry>,
+    /// Entradas heredadas de tandas anteriores de esta misma copia (no cuentan como errores nuevos).
+    pub log_base: usize,
     pub prompt: Option<Prompt>,
     pub answer: Option<Answer>,
     pub pending: Vec<PendingItem>,
@@ -182,6 +186,7 @@ impl Shared {
                 started: None,
                 finished: None,
                 log: Vec::new(),
+                log_base: 0,
                 prompt: None,
                 answer: None,
                 pending: Vec::new(),
@@ -267,6 +272,9 @@ struct GuiEvents {
     forced_total: i64,
     /// El aviso inicial ya se forzó: se anota el total en el primer sondeo.
     force_pending: bool,
+    /// Lista de pendientes que se va guardando mientras se copia.
+    autosave: Option<PathBuf>,
+    last_save: Instant,
 }
 
 impl GuiEvents {
@@ -428,7 +436,15 @@ impl CopyEvents for GuiEvents {
 
     fn take_commands(&mut self) -> Vec<QueueCmd> {
         let mut g = self.shared.cmds.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut g.items)
+        let mut cmds = std::mem::take(&mut g.items);
+        // guardado periódico: sobrevive a un apagón o a que se saque la memoria
+        if let Some(p) = &self.autosave {
+            if self.last_save.elapsed() >= Duration::from_secs(10) {
+                self.last_save = Instant::now();
+                cmds.push(QueueCmd::Save(p.with_extension("tmp")));
+            }
+        }
+        cmds
     }
 
     fn skip_current(&mut self) -> bool {
@@ -436,6 +452,15 @@ impl CopyEvents for GuiEvents {
     }
 
     fn on_list_io(&mut self, saved: bool, path: &Path, error: Option<String>) {
+        // el guardado automático es silencioso
+        if let Some(p) = &self.autosave {
+            if saved && path == p.with_extension("tmp") {
+                if error.is_none() {
+                    let _ = std::fs::rename(path, p);
+                }
+                return;
+            }
+        }
         self.shared.lock().notices.push(ListNotice {
             saved,
             path: path.to_path_buf(),
@@ -513,6 +538,8 @@ pub struct WorkerCfg {
     pub cfg: Config,
     pub actions: ActionNames,
     pub repaint: Repaint,
+    /// Carpeta donde guardar las copias sin terminar (`None`: desactivado).
+    pub pending_dir: Option<PathBuf>,
 }
 
 /// Etiqueta de unidad sin tocar el disco (hasta que el hilo de trabajo obtiene la real).
@@ -563,6 +590,8 @@ pub enum Added {
     New(u64),
     /// Los archivos se añadieron a la cola de una copia ya existente hacia la misma unidad.
     Merged(u64),
+    /// Una copia ya terminada hacia la misma unidad se reanudó con los archivos nuevos.
+    Reused(u64),
 }
 
 /// Lanza el hilo de trabajo.
@@ -611,6 +640,8 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
         last_space: Instant::now() - Duration::from_secs(10),
         forced_total: -1,
         force_pending: false,
+        autosave: None,
+        last_save: Instant::now() - Duration::from_secs(60),
     };
     let mut copier = Copier::new(events);
     w.cfg.apply_to(&mut copier, spec.is_move);
@@ -643,6 +674,22 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
         (w.repaint)();
         return;
     }
+
+    // una lista recargada desde «pendientes» reutiliza su propio fichero
+    let autosave = w.pending_dir.as_ref().and_then(|dir| match &spec.list_file {
+        Some(l) => l.starts_with(dir).then(|| l.clone()),
+        None => {
+            std::fs::create_dir_all(dir).ok()?;
+            let label = shared.lock().dest_label.clone();
+            Some(pending::new_path(dir, &label, &spec.dest))
+        }
+    });
+    if let Some(p) = &autosave {
+        save_pending(&copier, p, &spec);
+        copier.events.autosave = Some(p.clone());
+        copier.events.last_save = Instant::now();
+    }
+
     if !copier.verify_free_space() {
         finish(&shared, Phase::Cancelled, None);
         (w.repaint)();
@@ -677,6 +724,23 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
         }
         summary = copier.run();
     }
+    if let Some(p) = &autosave {
+        let errors: Vec<String> = {
+            let g = shared.lock();
+            g.log[g.log_base..]
+                .iter()
+                .map(|e| format!("ERROR {}: {}", e.target.display(), e.text))
+                .collect()
+        };
+        if summary.cancelled {
+            save_pending(&copier, p, &spec);
+        } else if errors.is_empty() {
+            pending::remove(p);
+        } else {
+            // los que fallaron ya salieron de la cola: queda la lista inicial y el detalle
+            pending::write_text(p, &spec, &errors);
+        }
+    }
     {
         let mut g = shared.lock();
         g.total_done = g.total_size;
@@ -690,6 +754,24 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
     };
     finish(&shared, phase, Some(summary));
     (w.repaint)();
+}
+
+/// Guarda lo que queda por copiar (`.scl`) y su versión legible.
+fn save_pending(copier: &Copier<GuiEvents>, path: &Path, spec: &JobSpec) {
+    let mut data = Vec::new();
+    if copier.save_to_stream(&mut data).is_err() {
+        return;
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, data).is_ok() {
+        let _ = std::fs::rename(tmp, path);
+    }
+    let lines: Vec<String> = copier
+        .pending_items(usize::MAX)
+        .iter()
+        .map(|f| format!("{} -> {}", f.src.display(), f.dest.display()))
+        .collect();
+    pending::write_text(path, spec, &lines);
 }
 
 impl Inner {
@@ -723,7 +805,7 @@ impl Inner {
     }
 
     pub fn has_errors(&self) -> bool {
-        !self.log.is_empty()
+        self.log.len() > self.log_base
     }
 }
 
@@ -755,36 +837,73 @@ impl JobManager {
         id
     }
 
-    /// Si ya hay una copia sin terminar hacia la **misma unidad**, los archivos nuevos se añaden
-    /// a su cola en vez de abrir otra copia, aunque vengan de otra unidad o vayan a otra carpeta.
+    /// Si en la lista ya hay una copia hacia la **misma unidad**, los archivos nuevos van a su
+    /// cola en vez de abrir otra pestaña, aunque vengan de otra unidad o vayan a otra carpeta.
+    /// Si esa copia ya terminó (o se canceló), se reanuda con los archivos nuevos.
     /// Cada tanda conserva su carpeta de destino y su modo (copiar o mover).
     pub fn add_or_merge(&mut self, spec: JobSpec, cfg: &Config) -> Added {
-        if spec.list_file.is_none() {
-            if let Some(j) = self.jobs.iter_mut().find(|j| {
-                j.spec.list_file.is_none() && same_volume(&j.spec.dest, &spec.dest) && !is_done(j)
-            }) {
-                let same_job_settings =
-                    j.spec.is_move == spec.is_move && same_dest(&j.spec.dest, &spec.dest);
-                if !j.started && same_job_settings {
-                    for s in &spec.sources {
-                        if !j.spec.sources.contains(s) {
-                            j.spec.sources.push(s.clone());
-                        }
-                    }
-                    return Added::Merged(j.id);
-                }
-                let cmd = QueueCmd::AddWithMode {
-                    sources: spec.sources.clone(),
-                    dest: spec.dest.clone(),
-                    mode: cfg.list_mode(spec.is_move),
-                };
-                if j.shared.try_send(cmd) {
-                    return Added::Merged(j.id);
-                }
-                // la cola ya se cerró (justo terminó): se crea una copia nueva
-            }
+        if spec.list_file.is_some() {
+            return Added::New(self.add(spec, cfg));
         }
-        Added::New(self.add(spec, cfg))
+        let matches = |j: &Job| j.spec.list_file.is_none() && same_volume(&j.spec.dest, &spec.dest);
+        let active = self.jobs.iter().position(|j| matches(j) && !is_done(j));
+        if let Some(i) = active {
+            let j = &mut self.jobs[i];
+            let same_job_settings =
+                j.spec.is_move == spec.is_move && same_dest(&j.spec.dest, &spec.dest);
+            if !j.started && same_job_settings {
+                for s in &spec.sources {
+                    if !j.spec.sources.contains(s) {
+                        j.spec.sources.push(s.clone());
+                    }
+                }
+                return Added::Merged(j.id);
+            }
+            let cmd = QueueCmd::AddWithMode {
+                sources: spec.sources.clone(),
+                dest: spec.dest.clone(),
+                mode: cfg.list_mode(spec.is_move),
+            };
+            if j.shared.try_send(cmd) {
+                return Added::Merged(j.id);
+            }
+            // la cola se acaba de cerrar: se reutiliza la misma entrada
+            return Added::Reused(self.reuse(i, spec, cfg));
+        }
+        match self.jobs.iter().rposition(matches) {
+            Some(i) => Added::Reused(self.reuse(i, spec, cfg)),
+            None => Added::New(self.add(spec, cfg)),
+        }
+    }
+
+    /// Sustituye una copia terminada por una tanda nueva en el mismo sitio de la lista.
+    /// Conserva el registro, el límite de velocidad y «cerrar al terminar»; las respuestas
+    /// «a todos» (sobrescribir, omitir…) no se heredan.
+    fn reuse(&mut self, index: usize, spec: JobSpec, cfg: &Config) -> u64 {
+        let old = &self.jobs[index];
+        let id = old.id;
+        let job = new_job(id, spec, cfg);
+        let (log, label) = {
+            let g = old.shared.lock();
+            (g.log.clone(), g.dest_label.clone())
+        };
+        {
+            let mut g = job.shared.lock();
+            g.log_base = log.len();
+            g.log = log;
+            g.dest_label = label;
+        }
+        let (from, to) = (&old.shared, &job.shared);
+        for (a, b) in [
+            (&from.throttle_on, &to.throttle_on),
+            (&from.auto_close, &to.auto_close),
+        ] {
+            b.store(a.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        to.throttle_kb
+            .store(from.throttle_kb.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.jobs[index] = job;
+        id
     }
 
     pub fn running(&self) -> usize {
@@ -924,6 +1043,7 @@ mod tests {
             cfg,
             actions: ActionNames::default(),
             repaint: Arc::new(|| {}),
+            pending_dir: None,
         }
     }
 
@@ -1111,7 +1231,7 @@ mod tests {
     }
 
     #[test]
-    fn same_volume_merges_even_when_moving_but_not_when_finished() {
+    fn same_volume_merges_even_when_moving_or_finished() {
         let d = tmp("merge_not");
         fs::create_dir_all(d.join("dst1")).unwrap();
         fs::create_dir_all(d.join("dst2")).unwrap();
@@ -1146,7 +1266,7 @@ mod tests {
         );
         assert_eq!(m.jobs.len(), 1);
 
-        // una copia terminada no admite más archivos
+        // una copia terminada se reutiliza: no se abre otra pestaña
         for j in &m.jobs {
             j.shared.request_cancel();
         }
@@ -1156,7 +1276,7 @@ mod tests {
         }
         assert!(matches!(
             m.add_or_merge(mk("dst1", false), &cfg),
-            Added::New(_)
+            Added::Reused(_)
         ));
         assert_eq!(m.jobs.len(), 2);
         let _ = fs::remove_dir_all(d);

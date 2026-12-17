@@ -51,6 +51,10 @@ pub struct Settings {
     pub intercept: bool,
     /// Panel para enviar archivos a móviles (MTP).
     pub phone: bool,
+    /// Widget flotante con el progreso.
+    pub widget: bool,
+    /// Guardar las copias sin terminar en Documentos\REVISAR PENDIENTES.
+    pub save_pending: bool,
 }
 
 impl Default for Settings {
@@ -65,6 +69,8 @@ impl Default for Settings {
             end_action: EndAction::RemoveIfOk,
             intercept: false,
             phone: false,
+            widget: false,
+            save_pending: false,
         }
     }
 }
@@ -113,6 +119,8 @@ impl Settings {
             keep_in_tray: flag(&cfg, "Gui.KeepInTray", d.keep_in_tray),
             intercept: flag(&cfg, "Gui.Intercept", d.intercept),
             phone: flag(&cfg, "Gui.Phone", d.phone),
+            widget: flag(&cfg, "Gui.Widget", d.widget),
+            save_pending: flag(&cfg, "Gui.SavePending", d.save_pending),
             lang_pref,
             theme,
             native_frame: flag(&cfg, "Gui.NativeFrame", d.native_frame),
@@ -167,6 +175,11 @@ impl Settings {
         x.insert("Gui.MaxParallel".into(), self.max_parallel.to_string());
         x.insert("Gui.Intercept".into(), (self.intercept as u8).to_string());
         x.insert("Gui.Phone".into(), (self.phone as u8).to_string());
+        x.insert("Gui.Widget".into(), (self.widget as u8).to_string());
+        x.insert(
+            "Gui.SavePending".into(),
+            (self.save_pending as u8).to_string(),
+        );
         x.insert(
             "Gui.EndAction".into(),
             match self.end_action {

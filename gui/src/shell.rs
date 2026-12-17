@@ -36,6 +36,7 @@ mod other {
     pub fn autostart_get() -> bool {
         false
     }
+    pub fn autostart_repair() {}
     pub fn autostart_set(_on: bool) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "solo Windows"))
     }
@@ -62,7 +63,7 @@ mod win {
     use std::path::PathBuf;
     use std::ptr::null_mut;
 
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE};
     use winreg::RegKey;
 
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
@@ -250,27 +251,69 @@ mod win {
         }
     }
 
-    pub fn autostart_get() -> bool {
+    /// Aquí anota Windows lo que se desactiva desde el Administrador de tareas.
+    const APPROVED_KEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+
+    fn run_command() -> Option<String> {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey(RUN_KEY)
             .and_then(|k| k.get_value::<String, _>(RUN_VALUE))
-            .is_ok()
+            .ok()
+    }
+
+    /// Un primer byte impar significa «deshabilitado»: Windows ignora la entrada de `Run`.
+    fn disabled_by_windows() -> bool {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(APPROVED_KEY)
+            .and_then(|k| k.get_raw_value(RUN_VALUE))
+            .is_ok_and(|v| v.bytes.first().is_some_and(|b| b & 1 == 1))
+    }
+
+    /// Activo de verdad: apunta a este ejecutable y Windows no lo tiene deshabilitado.
+    pub fn autostart_get() -> bool {
+        let me = exe().to_string_lossy().to_lowercase();
+        run_command().is_some_and(|c| c.to_lowercase().contains(&me)) && !disabled_by_windows()
+    }
+
+    /// Si el programa se movió o se actualizó en otra carpeta y la ruta antigua ya no existe,
+    /// se corrige sola.
+    pub fn autostart_repair() {
+        let Some(cmd) = run_command() else {
+            return;
+        };
+        let target = cmd.split('"').nth(1).unwrap_or(&cmd);
+        if !std::path::Path::new(target).exists() {
+            let _ = write_run();
+        }
+    }
+
+    fn write_run() -> io::Result<()> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu.create_subkey(RUN_KEY)?;
+        key.set_value(
+            RUN_VALUE,
+            &format!("\"{}\" --minimized", exe().to_string_lossy()),
+        )
     }
 
     pub fn autostart_set(on: bool) -> io::Result<()> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let (key, _) = hkcu.create_subkey(RUN_KEY)?;
-        if on {
-            key.set_value(
-                RUN_VALUE,
-                &format!("\"{}\" --minimized", exe().to_string_lossy()),
-            )
+        let result = if on {
+            write_run()
         } else {
-            match key.delete_value(RUN_VALUE) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            }
+            let (key, _) = hkcu.create_subkey(RUN_KEY)?;
+            key.delete_value(RUN_VALUE)
+        };
+        match result {
+            Err(e) if on || e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
+        // quitar la marca de «deshabilitado» que pudiera haber
+        if let Ok(k) = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_SET_VALUE) {
+            let _ = k.delete_value(RUN_VALUE);
+        }
+        Ok(())
     }
 
     fn wide(s: &str) -> Vec<u16> {

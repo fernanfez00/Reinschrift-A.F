@@ -742,7 +742,15 @@ impl App {
 
         for a in actions {
             match a {
-                Action::Cancel(id) => self.mgr.cancel(id),
+                Action::Cancel(id) => {
+                    if self.settings.save_pending {
+                        let queued = self.mgr.jobs.iter().find(|j| j.id == id && !j.started);
+                        if let Some(j) = queued {
+                            super::save_queued(&crate::pending::folder(), &j.spec);
+                        }
+                    }
+                    self.mgr.cancel(id)
+                }
                 Action::Remove(id) => self.mgr.remove(id),
                 Action::SaveLog(id) => self.save_log(id),
             }
@@ -1521,6 +1529,25 @@ impl App {
             (K::ColSize, egui::Align2::RIGHT_CENTER),
             (K::ColStatus, egui::Align2::RIGHT_CENTER),
         ];
+        // tocar «Tamaño» alterna: original → menor primero → mayor primero
+        let order_now = self.sort_mode.get(&v.id).copied().unwrap_or_default();
+        let size_head = egui::Rect::from_min_size(
+            egui::pos2(hr.min.x + cols[0], hr.min.y),
+            egui::vec2(cols[1], hr.height()),
+        );
+        let done = matches!(v.phase, Phase::Finished | Phase::Cancelled);
+        let head_resp = ui
+            .interact(size_head, ui.id().with(("sort", v.id)), Sense::click())
+            .on_hover_text(self.t(K::SortHint));
+        if head_resp.clicked() && !done {
+            let next = match order_now {
+                SortOrder::Original => SortOrder::SmallestFirst,
+                SortOrder::SmallestFirst => SortOrder::LargestFirst,
+                SortOrder::LargestFirst => SortOrder::Original,
+            };
+            self.sort_mode.insert(v.id, next);
+            v.shared.send(QueueCmd::Sort(next));
+        }
         let mut x = hr.min.x;
         for (w, (k, al)) in cols.iter().zip(titles) {
             let ax = if al == egui::Align2::LEFT_CENTER {
@@ -1531,9 +1558,17 @@ impl App {
             ui.painter().text(
                 egui::pos2(ax, hr.center().y),
                 al,
-                self.t(k).to_uppercase(),
+                match (k, order_now) {
+                    (K::ColSize, SortOrder::SmallestFirst) => {
+                        format!("{} ▲", self.t(k).to_uppercase())
+                    }
+                    (K::ColSize, SortOrder::LargestFirst) => {
+                        format!("{} ▼", self.t(k).to_uppercase())
+                    }
+                    _ => self.t(k).to_uppercase(),
+                },
                 egui::FontId::proportional(9.5),
-                p.weak,
+                if k == K::ColSize { accent() } else { p.weak },
             );
             x += w;
         }
