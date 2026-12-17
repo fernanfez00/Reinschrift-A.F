@@ -1281,7 +1281,7 @@ mod tests {
             m.add_or_merge(mk("dst1", false), &cfg),
             Added::Reused(_)
         ));
-        assert_eq!(m.jobs.len(), 2);
+        assert_eq!(m.jobs.len(), 1, "reutilizar no abre otra entrada");
         let _ = fs::remove_dir_all(d);
     }
 
