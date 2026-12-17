@@ -1537,7 +1537,11 @@ impl App {
         );
         let done = matches!(v.phase, Phase::Finished | Phase::Cancelled);
         let head_resp = ui
-            .interact(size_head, ui.scope_id().with(("sort", v.id)), Sense::click())
+            .interact(
+                size_head,
+                ui.scope_id().with(("sort", v.id)),
+                Sense::click(),
+            )
             .on_hover_text(self.t(K::SortHint));
         if head_resp.clicked() && !done {
             let next = match order_now {
