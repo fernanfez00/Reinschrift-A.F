@@ -183,6 +183,11 @@ pub enum SortOrder {
 const SMALL_FILE: i64 = 1024 * 1024;
 /// Ficheros pequeños que se acumulan antes de vaciar la caché de la memoria USB.
 const FLUSH_BATCH: usize = 64;
+/// A partir de este tamaño un fichero se copia en bloques grandes y sin caché de escritura:
+/// la velocidad es constante, sin los parones de cuando el sistema vacía la caché de golpe.
+const LARGE_FILE: u64 = 32 * 1024 * 1024;
+const LARGE_BLOCK: usize = 4 * 1024 * 1024;
+const LARGE_QUEUE_DEPTH: usize = 8;
 
 /// Eventos del copiador. Todos tienen una implementación por defecto
 /// "razonable y no interactiva".
@@ -1205,7 +1210,8 @@ impl<E: CopyEvents> Copier<E> {
         resume: bool,
     ) -> io::Result<()> {
         let usb = self.usb_active_for(dest);
-        let mut sfile = fsops::open_source(src, usb)?;
+        // siempre con lectura anticipada: el disco lento puede ser el origen (externo -> PC)
+        let mut sfile = fsops::open_source(src, true)?;
         let src_modified = sfile.metadata()?.modified().ok();
 
         // quitar atributos del destino (p. ej. solo lectura) para poder escribirlo
@@ -1225,7 +1231,10 @@ impl<E: CopyEvents> Copier<E> {
             block as u64
         };
         let small = src_size as u64 <= small_limit;
-        let (mut dfile, align) = if usb && self.usb_unbuffered && !small {
+        // quien pide bloques de menos de 64 KiB los conserva
+        let large = !usb && self.buffer_size >= 64 * 1024 && src_size as u64 >= LARGE_FILE;
+        let direct = large || (usb && self.usb_unbuffered && !small);
+        let (mut dfile, align) = if direct {
             match fsops::open_dest(dest, resume, true) {
                 Ok(f) => (f, true),
                 Err(_) => (fsops::open_or_replace_dest(dest, resume)?, false),
@@ -1265,6 +1274,9 @@ impl<E: CopyEvents> Copier<E> {
                     block_size_for(self.usb_block_size, align),
                     self.usb_queue_depth.max(1),
                 )
+            } else if large {
+                let size = self.buffer_size.max(LARGE_BLOCK);
+                (block_size_for(size, align), LARGE_QUEUE_DEPTH)
             } else {
                 (self.buffer_size.max(4096), MAX_WAITING_IO)
             };

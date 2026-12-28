@@ -999,13 +999,14 @@ fn cancelling_the_space_warning_drops_only_what_does_not_fit() {
             false
         }
         fn on_generic_error(&mut self, _a: &str, target: &Path, _e: &str) {
-            self.1.push(target.file_name().unwrap().to_string_lossy().into_owned());
+            self.1
+                .push(target.file_name().unwrap().to_string_lossy().into_owned());
         }
     }
     let mut c = Copier::new(No(0, Vec::new()));
     let mut base = BaseList::new();
     for n in ["a.txt", "big.bin", "z.txt"] {
-        base.push(BaseItem::from_path(&t.p("src").join(n)));
+        base.push(BaseItem::from_path(t.p("src").join(n)));
     }
     assert!(c.add_base_list(base, &t.p("dst")));
     assert!(c.verify_free_space());
@@ -1028,4 +1029,24 @@ fn cancelling_the_space_warning_drops_only_what_does_not_fit() {
     assert!(!summary.cancelled);
     assert_eq!(c.events.0, 2);
     assert!(!t.p("dst/big.bin").exists());
+}
+
+#[test]
+fn large_file_is_copied_intact_with_large_blocks() {
+    let t = Tmp::new();
+    fs::create_dir_all(t.p("dst")).unwrap();
+    // no múltiplo de 4096: la última escritura alineada lleva relleno que hay que recortar
+    let data: Vec<u8> = (0..33 * 1024 * 1024 + 123)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    fs::write(t.p("big.bin"), &data).unwrap();
+
+    struct Quiet;
+    impl CopyEvents for Quiet {}
+    let mut c = Copier::new(Quiet);
+    let mut base = BaseList::new();
+    base.push(BaseItem::from_path(t.p("big.bin")));
+    assert!(c.add_base_list(base, &t.p("dst")));
+    c.run();
+    assert!(fs::read(t.p("dst/big.bin")).unwrap() == data);
 }

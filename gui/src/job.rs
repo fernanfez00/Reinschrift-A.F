@@ -592,7 +592,7 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
     let mut copier = Copier::new(events);
     w.cfg.apply_to(&mut copier, spec.is_move);
     copier.action_names = w.actions.clone();
-    copier.space_check_interval = Some(Duration::from_secs(2));
+    copier.space_check_interval = Some(Duration::from_secs(10));
     copier.set_handles(shared.cancel.clone(), shared.pause.clone());
 
     // --- preparar la lista
