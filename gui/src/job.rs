@@ -265,57 +265,12 @@ struct GuiEvents {
     last_t: Instant,
     last_bytes: i64,
     last_ui: Instant,
-    /// Carpeta de destino (para vigilar el espacio libre mientras se copia).
-    dest: PathBuf,
-    last_space: Instant,
-    /// Tamaño total con el que el usuario ya eligió «Forzar copia» (`-1`: ninguno).
-    forced_total: i64,
-    /// El aviso inicial ya se forzó: se anota el total en el primer sondeo.
-    force_pending: bool,
     /// Lista de pendientes que se va guardando mientras se copia.
     autosave: Option<PathBuf>,
     last_save: Instant,
 }
 
 impl GuiEvents {
-    /// Vigila el espacio libre de la unidad de destino mientras se copia. Si lo que falta por
-    /// copiar no cabe, pregunta si se fuerza la copia (hasta que la unidad se llene) o se cancela.
-    /// Devuelve `false` para cancelar.
-    fn check_space(&mut self, p: &Progress<'_>) -> bool {
-        if self.force_pending {
-            self.force_pending = false;
-            self.forced_total = p.total_size;
-            return true;
-        }
-        let needed = (p.total_size - p.total_copied - p.total_skipped).max(0);
-        if needed == 0 || self.forced_total >= p.total_size {
-            return true;
-        }
-        let Some((free, total)) = fsops::disk_free_space(&self.dest) else {
-            return true;
-        };
-        if free >= needed {
-            return true;
-        }
-        let vol = DiskSpaceWarningVolume {
-            volume: fsops::volume_name(&self.dest),
-            volume_size: total,
-            free_size: free,
-            lack_size: needed - free,
-        };
-        let forced = matches!(
-            self.ask(Prompt::DiskSpace(vec![vol])),
-            Some(Answer::DiskSpace(true))
-        );
-        // tras la pausa del aviso la velocidad medida no es representativa
-        self.last_t = Instant::now();
-        self.last_bytes = p.total_copied;
-        if forced {
-            self.forced_total = p.total_size;
-        }
-        forced
-    }
-
     fn log(&self, action: &str, target: &Path, text: &str) {
         let mut g = self.shared.lock();
         let at = g
@@ -384,7 +339,8 @@ impl CopyEvents for GuiEvents {
             self.ask(Prompt::DiskSpace(volumes.to_vec())),
             Some(Answer::DiskSpace(true))
         );
-        self.force_pending = forced;
+        // tras la pausa del aviso la velocidad medida no es representativa
+        self.last_t = Instant::now();
         forced
     }
 
@@ -481,12 +437,6 @@ impl CopyEvents for GuiEvents {
     }
 
     fn on_copy_progress(&mut self, p: &Progress<'_>) -> bool {
-        if self.last_space.elapsed() >= Duration::from_secs(10) {
-            self.last_space = Instant::now();
-            if !self.check_space(p) {
-                return false;
-            }
-        }
         // velocidad: media móvil exponencial sobre intervalos de >= 250 ms
         let dt = self.last_t.elapsed();
         if dt >= Duration::from_millis(250) {
@@ -636,16 +586,13 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
         last_t: Instant::now(),
         last_bytes: 0,
         last_ui: Instant::now() - Duration::from_secs(1),
-        dest: spec.dest.clone(),
-        last_space: Instant::now() - Duration::from_secs(10),
-        forced_total: -1,
-        force_pending: false,
         autosave: None,
         last_save: Instant::now() - Duration::from_secs(60),
     };
     let mut copier = Copier::new(events);
     w.cfg.apply_to(&mut copier, spec.is_move);
     copier.action_names = w.actions.clone();
+    copier.space_check_interval = Some(Duration::from_secs(2));
     copier.set_handles(shared.cancel.clone(), shared.pause.clone());
 
     // --- preparar la lista
@@ -830,6 +777,9 @@ pub struct JobManager {
     next_id: u64,
     /// Volúmenes ya consultados para saber si son USB (se vacía al quedar la cola sin esperas).
     usb_cache: HashMap<String, bool>,
+    /// Volumen de cada destino: consultarlo puede tardar en un disco externo dormido y `pump`
+    /// se llama desde el hilo de la interfaz.
+    volume_cache: HashMap<PathBuf, String>,
 }
 
 impl JobManager {
@@ -930,6 +880,7 @@ impl JobManager {
         let mut free = max_parallel.max(1).saturating_sub(self.running());
         if !self.jobs.iter().any(|j| !j.started) {
             self.usb_cache.clear();
+            self.volume_cache.clear();
             return;
         }
         let serialize = w.cfg.usb_single_job && w.cfg.usb_mode != UsbMode::Off;
@@ -942,26 +893,49 @@ impl JobManager {
                 .map(|j| j.spec.dest.clone())
                 .collect();
             for d in running {
-                if let Some(v) = usb_volume(&mut self.usb_cache, &d, w.cfg.usb_mode) {
+                if let Some(v) = self.usb_volume(&d, w.cfg.usb_mode) {
                     busy.push(v);
                 }
             }
         }
-        for j in self.jobs.iter_mut().filter(|j| !j.started) {
+        for i in 0..self.jobs.len() {
+            if self.jobs[i].started {
+                continue;
+            }
             if free == 0 {
                 break;
             }
             if serialize {
-                if let Some(v) = usb_volume(&mut self.usb_cache, &j.spec.dest, w.cfg.usb_mode) {
+                let dest = self.jobs[i].spec.dest.clone();
+                if let Some(v) = self.usb_volume(&dest, w.cfg.usb_mode) {
                     if busy.contains(&v) {
                         continue; // otra copia ya escribe en esta unidad USB
                     }
                     busy.push(v);
                 }
             }
-            start(j, w.clone());
+            start(&mut self.jobs[i], w.clone());
             free -= 1;
         }
+    }
+
+    /// Volumen de `dest` si las optimizaciones USB se le aplican (siempre, o solo si es una
+    /// unidad USB en modo automático). Los trabajos sin destino fijo no cuentan.
+    fn usb_volume(&mut self, dest: &Path, mode: UsbMode) -> Option<String> {
+        if dest.as_os_str().is_empty() || mode == UsbMode::Off {
+            return None;
+        }
+        let vol = self
+            .volume_cache
+            .entry(dest.to_path_buf())
+            .or_insert_with(|| fsops::volume_name(dest))
+            .clone();
+        let usb = mode == UsbMode::Always
+            || *self
+                .usb_cache
+                .entry(vol.clone())
+                .or_insert_with(|| fsops::is_usb_volume(dest));
+        usb.then_some(vol)
     }
 
     /// Cancela un trabajo; si aún no había empezado, lo marca como cancelado.
@@ -991,23 +965,6 @@ impl JobManager {
     pub fn remove(&mut self, id: u64) {
         self.jobs.retain(|j| j.id != id || !is_done(j));
     }
-}
-
-/// Volumen de `dest` si las optimizaciones USB se le aplican (siempre, o solo si es una unidad
-/// USB en modo automático). Los trabajos sin destino fijo (listas de copia) no cuentan.
-fn usb_volume(cache: &mut HashMap<String, bool>, dest: &Path, mode: UsbMode) -> Option<String> {
-    if dest.as_os_str().is_empty() {
-        return None;
-    }
-    let vol = fsops::volume_name(dest);
-    let usb = match mode {
-        UsbMode::Off => false,
-        UsbMode::Always => true,
-        UsbMode::Auto => *cache
-            .entry(vol.clone())
-            .or_insert_with(|| fsops::is_usb_volume(dest)),
-    };
-    usb.then_some(vol)
 }
 
 pub fn is_done(j: &Job) -> bool {

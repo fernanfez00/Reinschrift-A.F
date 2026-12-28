@@ -191,7 +191,8 @@ pub trait CopyEvents {
     fn on_file_collision(&mut self, _info: &CollisionInfo) -> CollisionDecision {
         CollisionDecision::new(CollisionAction::Skip)
     }
-    /// Poco espacio en disco. Devuelve `true` para forzar la copia.
+    /// Poco espacio en disco. Devuelve `true` para forzar la copia; con `false` se quitan de la
+    /// cola solo los ficheros que no caben y el resto se copia.
     fn on_disk_space_warning(&mut self, _volumes: &[DiskSpaceWarningVolume]) -> bool {
         true
     }
@@ -271,6 +272,13 @@ pub struct Copier<E: CopyEvents> {
     pub dont_delete_on_copy_error: bool,
     pub resume_no_age_verification: bool,
     pub fast_free_space_check: bool,
+    /// Cada cuánto se vuelve a mirar el espacio libre mientras se copia (`None`: nunca).
+    pub space_check_interval: Option<Duration>,
+    /// Se añadieron ficheros a la cola y aún no se ha comprobado si caben.
+    space_dirty: bool,
+    /// Tamaño total con el que el usuario ya eligió forzar (`-1`: ninguno).
+    space_forced: i64,
+    last_space_check: Instant,
     pub rename_new_pattern: String,
     pub rename_old_pattern: String,
     pub error_retry_interval_ms: u64,
@@ -349,6 +357,10 @@ impl<E: CopyEvents> Copier<E> {
             dont_delete_on_copy_error: true,
             resume_no_age_verification: false,
             fast_free_space_check: true,
+            space_check_interval: None,
+            space_dirty: false,
+            space_forced: -1,
+            last_space_check: Instant::now(),
             rename_new_pattern: "<name>_New<#>.<ext>".into(),
             rename_old_pattern: "<name>_Old<#>.<ext>".into(),
             error_retry_interval_ms: 2000,
@@ -592,73 +604,122 @@ impl<E: CopyEvents> Copier<E> {
 
     // ---------------------------------------------------- espacio libre
 
-    /// Comprueba el espacio libre. Devuelve `false` si el usuario cancela.
+    /// Comprueba el espacio libre. Si no cabe todo y no se fuerza, quita de la cola solo los
+    /// ficheros que no caben. Devuelve `false` únicamente si se canceló la copia entera.
     pub fn verify_free_space(&mut self) -> bool {
-        let mut volumes: Vec<DiskSpaceWarningVolume> = Vec::new();
+        self.check_free_space(false);
+        !self.cancel.load(Ordering::Relaxed)
+    }
 
-        let mut add_by_path = |fast: bool, path: &Path, size: i64| {
-            let ps = path.to_string_lossy();
-            let found = if fast {
-                volumes.iter().position(|v| ps.starts_with(&v.volume))
+    /// `(volumen, bytes que ocupará)` de cada pendiente. Con `credit` se descuenta lo que ya
+    /// ocupa el fichero de destino. `protect_front`: el fichero en curso ya tiene su sitio.
+    fn space_needs(&self, protect_front: bool, credit: bool) -> Vec<(usize, String, i64)> {
+        let mut volumes: Vec<String> = Vec::new();
+        let mut needs = Vec::new();
+        let skip = usize::from(protect_front);
+        for (i, f) in self.file_list.items.iter().enumerate().skip(skip) {
+            let dir = &self.dir_list.items[f.directory].dest_path;
+            let ps = dir.to_string_lossy();
+            let known = if self.fast_free_space_check {
+                volumes.iter().find(|v| ps.starts_with(v.as_str())).cloned()
             } else {
                 None
             };
-            let idx = match found {
-                Some(i) => i,
-                None => {
-                    let name = fsops::volume_name(path);
-                    match volumes.iter().position(|v| v.volume == name) {
-                        Some(i) => i,
-                        None => {
-                            volumes.push(DiskSpaceWarningVolume {
-                                volume: name,
-                                ..Default::default()
-                            });
-                            volumes.len() - 1
-                        }
-                    }
-                }
+            let name = known.unwrap_or_else(|| fsops::volume_name(dir));
+            if !volumes.contains(&name) {
+                volumes.push(name.clone());
+            }
+            let existing = if credit {
+                fs::metadata(self.dest_full(f)).map_or(0, |m| m.len() as i64)
+            } else {
+                0
             };
-            volumes[idx].lack_size += size;
-        };
-
-        for f in &self.file_list.items {
-            add_by_path(
-                self.fast_free_space_check,
-                &self.dir_list.items[f.directory].dest_path,
-                f.src_size,
-            );
+            needs.push((i, name, (f.src_size - existing).max(0)));
         }
-        // no contar el fichero en curso (su espacio ya está reservado)
-        if self.current.copied_size > 0 {
-            if let Some(f) = self.file_list.items.front() {
-                add_by_path(
-                    self.fast_free_space_check,
-                    &self.dir_list.items[f.directory].dest_path,
-                    -f.src_size,
-                );
+        needs
+    }
+
+    /// Volúmenes en los que lo pendiente no cabe (`lack_size` = lo que falta).
+    fn space_shortage(needs: &[(usize, String, i64)]) -> Vec<DiskSpaceWarningVolume> {
+        let mut volumes: Vec<DiskSpaceWarningVolume> = Vec::new();
+        for (_, name, size) in needs {
+            match volumes.iter_mut().find(|v| &v.volume == name) {
+                Some(v) => v.lack_size = v.lack_size.saturating_add(*size),
+                None => volumes.push(DiskSpaceWarningVolume {
+                    volume: name.clone(),
+                    lack_size: *size,
+                    ..Default::default()
+                }),
             }
         }
-
-        // eliminar los volúmenes con espacio suficiente (o que no se pueden consultar)
+        // se descartan los que tienen sitio (o no se pueden consultar)
         volumes.retain_mut(|v| match fsops::disk_free_space(Path::new(&v.volume)) {
             Some((free, total)) => {
                 v.free_size = free;
                 v.volume_size = total;
                 v.lack_size -= free;
-                v.lack_size >= 0
+                v.lack_size > 0
             }
             None => false,
         });
+        volumes
+    }
 
-        if !volumes.is_empty() {
-            let force = self.events.on_disk_space_warning(&volumes);
-            if !force {
-                self.remove_last_base_list();
-            }
-            return force;
+    fn check_free_space(&mut self, protect_front: bool) {
+        self.space_dirty = false;
+        self.last_space_check = Instant::now();
+        if self.file_list.total_size <= self.space_forced {
+            return;
         }
-        true
+        // primero sin consultar los destinos; solo si no parece caber se miran uno a uno
+        if Self::space_shortage(&self.space_needs(protect_front, false)).is_empty() {
+            return;
+        }
+        let needs = self.space_needs(protect_front, true);
+        let volumes = Self::space_shortage(&needs);
+        if volumes.is_empty() {
+            // cabe porque se va a sobrescribir: mirar destino por destino cada 2 s frena los
+            // discos externos, así que el repaso periódico se espacia
+            self.last_space_check = Instant::now() + Duration::from_secs(60);
+            return;
+        }
+        let force = self.events.on_disk_space_warning(&volumes);
+        // si mientras se preguntaba se canceló todo, la cola se deja como está
+        if self.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        if force {
+            self.space_forced = self.file_list.total_size;
+            return;
+        }
+        // en el orden de la cola, cada fichero se queda si aún cabe
+        let mut room: HashMap<&str, i64> = volumes
+            .iter()
+            .map(|v| (v.volume.as_str(), v.free_size))
+            .collect();
+        let mut drop_list = Vec::new();
+        for (i, name, size) in &needs {
+            if let Some(free) = room.get_mut(name.as_str()) {
+                if *size <= *free {
+                    *free -= *size;
+                } else {
+                    drop_list.push(*i);
+                }
+            }
+        }
+        let action = self.action_names.copy.clone();
+        for &i in &drop_list {
+            let src = self.src_full(&self.file_list.items[i]);
+            self.generic_error(
+                &action,
+                &src,
+                "no cabe en el destino, no se copia / does not fit, not copied",
+            );
+        }
+        for &i in drop_list.iter().rev() {
+            self.file_list.remove_at(i, true);
+        }
+        self.publish_pending();
     }
 
     // ------------------------------------------------ primera/siguiente
@@ -1167,10 +1228,10 @@ impl<E: CopyEvents> Copier<E> {
         let (mut dfile, align) = if usb && self.usb_unbuffered && !small {
             match fsops::open_dest(dest, resume, true) {
                 Ok(f) => (f, true),
-                Err(_) => (fsops::open_dest(dest, resume, false)?, false),
+                Err(_) => (fsops::open_or_replace_dest(dest, resume)?, false),
             }
         } else {
-            (fsops::open_dest(dest, resume, false)?, false)
+            (fsops::open_or_replace_dest(dest, resume)?, false)
         };
 
         let mut skipped = 0i64;
@@ -1188,7 +1249,8 @@ impl<E: CopyEvents> Copier<E> {
 
         // reservar el tamaño final (menos fragmentación)
         // (en los pequeños no compensa: es una operación más por fichero)
-        if resume || !small {
+        // En FAT/FAT32 reservar escribe antes todo el fichero con ceros: parece colgado
+        if resume || (!small && !fsops::zero_fills_on_extend(dest)) {
             dfile.set_len(src_size as u64)?;
         }
         dfile.seek(SeekFrom::Start(skipped as u64))?;
@@ -1443,6 +1505,7 @@ impl<E: CopyEvents> Copier<E> {
                     }
                 }
                 self.add_base_list(base, &dest);
+                self.space_dirty = true;
                 if self.sort_order != SortOrder::Original {
                     self.sort_queue(min);
                 }
@@ -1472,6 +1535,7 @@ impl<E: CopyEvents> Copier<E> {
             QueueCmd::Load(path) => {
                 let r = fs::File::open(&path)
                     .and_then(|f| self.load_from_stream(&mut io::BufReader::new(f)));
+                self.space_dirty = true;
                 self.events
                     .on_list_io(false, &path, r.err().map(|e| e.to_string()));
             }
@@ -1524,6 +1588,13 @@ impl<E: CopyEvents> Copier<E> {
         for c in self.events.take_commands() {
             self.apply(c, protect_front);
         }
+        // lo recién añadido se comprueba al momento; además, repaso periódico
+        let due = self
+            .space_check_interval
+            .is_some_and(|t| self.last_space_check.elapsed() >= t);
+        if self.space_dirty || due {
+            self.check_free_space(protect_front);
+        }
     }
 
     /// Antes de copiar el siguiente fichero: aplica órdenes y salta los elementos en pausa.
@@ -1572,11 +1643,21 @@ impl<E: CopyEvents> Copier<E> {
         self.throttle_last_time = Instant::now();
         self.throttle_last_size = self.copied_size;
 
+        // altas hechas entre dos pasadas: antes de empezar, por si no cabe ninguna
+        if self.space_dirty {
+            self.check_free_space(false);
+        }
+
         if self.first_copy() {
             loop {
                 self.handle_pause();
                 if !self.prepare_next() {
                     self.current.next_action = CopyAction::Cancel;
+                    break;
+                }
+                // ninguno de los pendientes cabía: se termina sin darlo por cancelado
+                if self.file_list.is_empty() {
+                    self.current.next_action = CopyAction::NextFile;
                     break;
                 }
 

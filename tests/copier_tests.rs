@@ -975,3 +975,57 @@ fn usb_mode_cancel_midway_removes_partial_and_does_not_hang() {
     assert!(s.cancelled);
     assert!(!t.p("dst/big.bin").exists());
 }
+
+// ------------------------------------------------ falta de espacio
+
+/// Fichero disperso enorme: «no cabe» en el destino sin ocupar disco.
+fn huge(path: &Path) {
+    fs::File::create(path).unwrap().set_len(8 << 40).unwrap();
+}
+
+#[test]
+fn cancelling_the_space_warning_drops_only_what_does_not_fit() {
+    let t = Tmp::new();
+    fs::create_dir_all(t.p("src")).unwrap();
+    fs::create_dir_all(t.p("dst")).unwrap();
+    fs::write(t.p("src/a.txt"), b"a").unwrap();
+    huge(&t.p("src/big.bin"));
+    fs::write(t.p("src/z.txt"), b"z").unwrap();
+
+    struct No(usize, Vec<String>);
+    impl CopyEvents for No {
+        fn on_disk_space_warning(&mut self, _v: &[DiskSpaceWarningVolume]) -> bool {
+            self.0 += 1;
+            false
+        }
+        fn on_generic_error(&mut self, _a: &str, target: &Path, _e: &str) {
+            self.1.push(target.file_name().unwrap().to_string_lossy().into_owned());
+        }
+    }
+    let mut c = Copier::new(No(0, Vec::new()));
+    let mut base = BaseList::new();
+    for n in ["a.txt", "big.bin", "z.txt"] {
+        base.push(BaseItem::from_path(&t.p("src").join(n)));
+    }
+    assert!(c.add_base_list(base, &t.p("dst")));
+    assert!(c.verify_free_space());
+    let summary = c.run();
+    assert!(!summary.cancelled);
+    assert_eq!(c.events.0, 1);
+    assert_eq!(c.events.1, ["big.bin"]);
+    assert!(t.p("dst/a.txt").exists() && t.p("dst/z.txt").exists());
+    assert!(!t.p("dst/big.bin").exists());
+
+    // añadido a una copia ya en marcha: avisa al momento y, si nada cabe, no es «cancelada»
+    c.apply(
+        QueueCmd::Add {
+            sources: vec![t.p("src/big.bin")],
+            dest: t.p("dst"),
+        },
+        false,
+    );
+    let summary = c.run();
+    assert!(!summary.cancelled);
+    assert_eq!(c.events.0, 2);
+    assert!(!t.p("dst/big.bin").exists());
+}

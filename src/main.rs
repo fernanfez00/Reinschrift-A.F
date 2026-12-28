@@ -306,7 +306,7 @@ impl CopyEvents for CliEvents {
                 size_to_string(v.lack_size, self.unit, &self.units)
             );
         }
-        let ans = self.ask("¿Continuar de todos modos? [s/N]:");
+        let ans = self.ask("¿Forzar la copia? (N = omitir solo los que no caben) [s/N]:");
         matches!(ans.chars().next(), Some('s' | 'S' | 'y' | 'Y'))
     }
 
@@ -525,7 +525,7 @@ fn run() -> Result<ExitCode, String> {
             return Err("listado cancelado".into());
         }
         if !copier.verify_free_space() {
-            return Err("cancelado por falta de espacio en disco".into());
+            return Err("copia cancelada".into());
         }
     }
     copier.events.end_line();

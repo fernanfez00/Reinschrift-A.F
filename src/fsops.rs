@@ -165,6 +165,23 @@ pub fn open_dest(path: &Path, resume: bool, direct: bool) -> io::Result<File> {
     o.open(path)
 }
 
+/// Como [`open_dest`] sin E/S directa. Si el fichero que ya existe no se deja sobrescribir
+/// (permisos heredados, protegido...), se borra y se crea de nuevo. Al reanudar no se borra.
+pub fn open_or_replace_dest(path: &Path, resume: bool) -> io::Result<File> {
+    open_dest(path, resume, false).or_else(|e| {
+        if resume || e.kind() != io::ErrorKind::PermissionDenied || !path.is_file() {
+            return Err(e);
+        }
+        delete_file(path).map_err(|_| e)?;
+        open_dest(path, false, false)
+    })
+}
+
+/// ¿El sistema de archivos de `path` rellena con ceros al ampliar un fichero? (FAT y FAT32)
+pub fn zero_fills_on_extend(path: &Path) -> bool {
+    imp::zero_fills_on_extend(path)
+}
+
 // ---------------------------------------------------------------------------
 // Windows
 // ---------------------------------------------------------------------------
@@ -316,6 +333,25 @@ mod imp {
             }
         }
         Ok(())
+    }
+
+    pub fn zero_fills_on_extend(path: &Path) -> bool {
+        let root = wide_str(&volume_name(path));
+        let mut fs_name = [0u16; 32];
+        // SAFETY: cadena NUL-terminada y búfer propio con su longitud; el resto es opcional.
+        let ok = unsafe {
+            GetVolumeInformationW(
+                root.as_ptr(),
+                null_mut(),
+                0,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                fs_name.as_mut_ptr(),
+                fs_name.len() as u32,
+            )
+        };
+        ok != 0 && String::from_utf16_lossy(&fs_name).starts_with("FAT")
     }
 
     pub fn disk_free_space(path: &Path) -> Option<(i64, i64)> {
@@ -520,6 +556,10 @@ mod imp {
     pub fn source_flags(_o: &mut OpenOptions, _sequential: bool) {}
 
     pub fn direct_flags(_o: &mut OpenOptions) {}
+
+    pub fn zero_fills_on_extend(_path: &Path) -> bool {
+        false
+    }
 
     pub fn is_usb_volume(_path: &Path) -> bool {
         false
