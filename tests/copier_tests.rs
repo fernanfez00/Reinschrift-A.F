@@ -980,7 +980,16 @@ fn usb_mode_cancel_midway_removes_partial_and_does_not_hang() {
 
 /// Fichero disperso enorme: «no cabe» en el destino sin ocupar disco.
 fn huge(path: &Path) {
-    fs::File::create(path).unwrap().set_len(8 << 40).unwrap();
+    let f = fs::File::create(path).unwrap();
+    // NTFS no crea ficheros dispersos por sí solo: sin esto `set_len` falla con «disco lleno»
+    #[cfg(windows)]
+    assert!(std::process::Command::new("fsutil")
+        .args(["sparse", "setflag"])
+        .arg(path)
+        .status()
+        .unwrap()
+        .success());
+    f.set_len(8 << 40).unwrap();
 }
 
 #[test]

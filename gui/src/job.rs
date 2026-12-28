@@ -118,6 +118,8 @@ pub struct Inner {
     pub current_dest: PathBuf,
     pub file_size: i64,
     pub file_done: i64,
+    /// El fichero en curso ya tiene su sitio reservado en el destino.
+    pub file_reserved: bool,
     pub total_size: i64,
     /// Copiado + omitido (reanudado) hasta ahora.
     pub total_done: i64,
@@ -178,6 +180,7 @@ impl Shared {
                 current_dest: PathBuf::new(),
                 file_size: 0,
                 file_done: 0,
+                file_reserved: false,
                 total_size: 0,
                 total_done: 0,
                 files_done: 0,
@@ -471,6 +474,7 @@ impl CopyEvents for GuiEvents {
             let mut g = self.shared.lock();
             g.file_done = p.file_copied + p.file_skipped;
             g.file_size = p.file_size;
+            g.file_reserved = p.file_reserved;
             g.total_size = p.total_size;
             g.total_done = p.total_copied + p.total_skipped;
             g.files_done = p.files_done;
@@ -531,6 +535,14 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
     let va = fsops::volume_name(a);
     let vb = fsops::volume_name(b);
     same_dest(Path::new(&va), Path::new(&vb))
+}
+
+/// Lo que hay que medir para saber si una tanda nueva cabe.
+pub struct SpaceRequest {
+    /// `(orígenes, carpeta de destino)` aún sin contar por la copia.
+    pub batches: Vec<(Vec<PathBuf>, PathBuf)>,
+    /// Bytes que la copia en marcha todavía tiene que escribir en esa unidad.
+    pub pending: i64,
 }
 
 /// Resultado de pedir una copia nueva.
@@ -788,6 +800,37 @@ impl JobManager {
         let id = self.next_id;
         self.jobs.push(new_job(id, spec, cfg));
         id
+    }
+
+    /// Qué comprobar antes de añadir `spec`. Hay que llamarlo **antes** de `add_or_merge`.
+    pub fn space_request(&self, spec: &JobSpec) -> SpaceRequest {
+        let mut batches = Vec::new();
+        let mut pending = 0;
+        let active = self.jobs.iter().find(|j| {
+            j.spec.list_file.is_none() && !is_done(j) && same_volume(&j.spec.dest, &spec.dest)
+        });
+        if let Some(j) = active {
+            let g = j.shared.lock();
+            if matches!(g.phase, Phase::Queued | Phase::Listing) {
+                // todavía no ha contado nada: se mide todo junto
+                batches.push((j.spec.sources.clone(), j.spec.dest.clone()));
+                let cmds = j.shared.cmds.lock().unwrap_or_else(|e| e.into_inner());
+                for c in &cmds.items {
+                    if let QueueCmd::AddWithMode { sources, dest, .. } = c {
+                        batches.push((sources.clone(), dest.clone()));
+                    }
+                }
+            } else {
+                let reserved = if g.file_reserved {
+                    (g.file_size - g.file_done).max(0)
+                } else {
+                    0
+                };
+                pending = (g.total_size - g.total_done - reserved).max(0);
+            }
+        }
+        batches.push((spec.sources.clone(), spec.dest.clone()));
+        SpaceRequest { batches, pending }
     }
 
     /// Si en la lista ya hay una copia hacia la **misma unidad**, los archivos nuevos van a su
@@ -1239,6 +1282,35 @@ mod tests {
             Added::Reused(_)
         ));
         assert_eq!(m.jobs.len(), 1, "reutilizar no abre otra entrada");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn space_request_includes_what_the_queued_job_has_not_counted() {
+        let cfg = Config::default();
+        let mut m = JobManager::default();
+        let d = tmp("space_request");
+        let mk = |f: &str| JobSpec {
+            sources: vec![d.join(f)],
+            dest: d.clone(),
+            is_move: false,
+            list_file: None,
+        };
+        assert_eq!(m.space_request(&mk("a")).batches.len(), 1);
+        m.add_or_merge(mk("a"), &cfg);
+        let r = m.space_request(&mk("b"));
+        assert_eq!((r.batches.len(), r.pending), (2, 0));
+        {
+            let mut g = m.jobs[0].shared.lock();
+            g.phase = Phase::Copying;
+            g.total_size = 1000;
+            g.total_done = 300;
+            g.file_size = 500;
+            g.file_done = 100;
+            g.file_reserved = true;
+        }
+        let r = m.space_request(&mk("b"));
+        assert_eq!((r.batches.len(), r.pending), (1, 300));
         let _ = fs::remove_dir_all(d);
     }
 

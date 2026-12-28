@@ -102,6 +102,8 @@ pub struct Progress<'a> {
     pub file_copied: i64,
     /// Bytes del fichero actual que se saltaron (reanudación).
     pub file_skipped: i64,
+    /// El destino ya tiene reservado el tamaño completo del fichero.
+    pub file_reserved: bool,
     pub total_copied: i64,
     pub total_skipped: i64,
     pub total_size: i64,
@@ -281,6 +283,8 @@ pub struct Copier<E: CopyEvents> {
     pub space_check_interval: Option<Duration>,
     /// Se añadieron ficheros a la cola y aún no se ha comprobado si caben.
     space_dirty: bool,
+    /// El fichero en curso ya tiene reservado su tamaño en el destino.
+    front_reserved: bool,
     /// Tamaño total con el que el usuario ya eligió forzar (`-1`: ninguno).
     space_forced: i64,
     last_space_check: Instant,
@@ -327,7 +331,7 @@ const PROTECTED_ROOT_DIRS: [&str; 2] = ["$RECYCLE.BIN", "System Volume Informati
 
 /// `true` si `name` es una de esas carpetas del sistema dentro de la raíz de una unidad
 /// (`parent` es `F:\` o `F:\.`). Al copiar una unidad entera se saltan sin dar error.
-fn is_protected_root_dir(parent: &Path, name: &str) -> bool {
+pub(crate) fn is_protected_root_dir(parent: &Path, name: &str) -> bool {
     let mut parts = parent.components();
     if parts.any(|c| matches!(c, Component::Normal(_))) {
         return false;
@@ -364,6 +368,7 @@ impl<E: CopyEvents> Copier<E> {
             fast_free_space_check: true,
             space_check_interval: None,
             space_dirty: false,
+            front_reserved: false,
             space_forced: -1,
             last_space_check: Instant::now(),
             rename_new_pattern: "<name>_New<#>.<ext>".into(),
@@ -617,12 +622,12 @@ impl<E: CopyEvents> Copier<E> {
     }
 
     /// `(volumen, bytes que ocupará)` de cada pendiente. Con `credit` se descuenta lo que ya
-    /// ocupa el fichero de destino. `protect_front`: el fichero en curso ya tiene su sitio.
+    /// ocupa el fichero de destino. `protect_front`: hay un fichero en curso, del que solo falta
+    /// por escribir lo que no esté ya reservado.
     fn space_needs(&self, protect_front: bool, credit: bool) -> Vec<(usize, String, i64)> {
         let mut volumes: Vec<String> = Vec::new();
         let mut needs = Vec::new();
-        let skip = usize::from(protect_front);
-        for (i, f) in self.file_list.items.iter().enumerate().skip(skip) {
+        for (i, f) in self.file_list.items.iter().enumerate() {
             let dir = &self.dir_list.items[f.directory].dest_path;
             let ps = dir.to_string_lossy();
             let known = if self.fast_free_space_check {
@@ -634,7 +639,13 @@ impl<E: CopyEvents> Copier<E> {
             if !volumes.contains(&name) {
                 volumes.push(name.clone());
             }
-            let existing = if credit {
+            let existing = if protect_front && i == 0 {
+                if self.front_reserved {
+                    f.src_size
+                } else {
+                    self.current.copied_size + self.current.skipped_size
+                }
+            } else if credit {
                 fs::metadata(self.dest_full(f)).map_or(0, |m| m.len() as i64)
             } else {
                 0
@@ -704,6 +715,13 @@ impl<E: CopyEvents> Copier<E> {
             .collect();
         let mut drop_list = Vec::new();
         for (i, name, size) in &needs {
+            // el fichero en curso no se quita: su resto se descuenta del sitio libre
+            if protect_front && *i == 0 {
+                if let Some(free) = room.get_mut(name.as_str()) {
+                    *free -= *size;
+                }
+                continue;
+            }
             if let Some(free) = room.get_mut(name.as_str()) {
                 if *size <= *free {
                     *free -= *size;
@@ -1075,6 +1093,7 @@ impl<E: CopyEvents> Copier<E> {
                 file_size,
                 file_copied: self.current.copied_size,
                 file_skipped: self.current.skipped_size,
+                file_reserved: self.front_reserved,
                 total_copied: self.copied_size,
                 total_skipped: self.skipped_size,
                 total_size: self.file_list.total_size,
@@ -1261,6 +1280,7 @@ impl<E: CopyEvents> Copier<E> {
         // En FAT/FAT32 reservar escribe antes todo el fichero con ceros: parece colgado
         if resume || (!small && !fsops::zero_fills_on_extend(dest)) {
             dfile.set_len(src_size as u64)?;
+            self.front_reserved = true;
         }
         dfile.seek(SeekFrom::Start(skipped as u64))?;
 
@@ -1691,6 +1711,7 @@ impl<E: CopyEvents> Copier<E> {
                         self.events.on_file_start(&s, &d, f.src_size, idx, total);
                     }
 
+                    self.front_reserved = false;
                     let copy_error = !self.do_copy();
                     let src_size = self
                         .file_list

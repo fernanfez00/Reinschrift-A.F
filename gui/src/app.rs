@@ -22,6 +22,7 @@ use crate::sysinfo::SysInfo;
 use crate::theme::{self, accent, palette, DANGER, OK, WARN};
 use crate::tray::{Tray, TrayEvent};
 use crate::{paths, shell};
+use reinschrift::space::shortage;
 use reinschrift::usb::UsbMode;
 
 mod detail;
@@ -121,6 +122,9 @@ pub struct App {
     lang: Lang,
     mgr: JobManager,
     rx: Receiver<Event>,
+    /// Avisos de «no cabe»: `(unidad, bytes que faltan)`, desde los hilos que miden.
+    space_tx: std::sync::mpsc::Sender<(String, i64)>,
+    space_rx: Receiver<(String, i64)>,
     ctx_slot: Arc<Mutex<Option<egui::Context>>>,
     repaint: Repaint,
     logo: egui::TextureHandle,
@@ -327,6 +331,7 @@ impl App {
         tray: Option<Tray>,
         start_hidden: bool,
     ) -> App {
+        let (space_tx, space_rx) = std::sync::mpsc::channel();
         theme::apply(&cc.egui_ctx, settings.theme);
         // el contexto debe estar disponible ya: así otros hilos pueden despertar la UI aunque esté oculta
         *ctx_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());
@@ -349,6 +354,8 @@ impl App {
             lang,
             mgr: JobManager::default(),
             rx,
+            space_tx,
+            space_rx,
             ctx_slot,
             repaint,
             logo,
@@ -504,9 +511,12 @@ impl App {
             is_move,
             list_file: None,
         };
+        let request = self.mgr.space_request(&spec);
         let added = self.mgr.add_or_merge(spec, &self.settings.cfg);
         let w = self.worker_cfg();
         self.mgr.pump(self.settings.max_parallel, &w);
+        let (Added::New(id) | Added::Merged(id) | Added::Reused(id)) = added;
+        self.check_space(id, request, w.repaint);
         match added {
             Added::New(id) => {
                 // no se le quita la vista a la copia que está en marcha
@@ -556,6 +566,23 @@ impl App {
                 self.notify(self.t(K::NotifQueued), m, OK);
             }
         }
+    }
+
+    /// Mide en segundo plano lo recién añadido y avisa en cuanto se sabe que no cabe.
+    fn check_space(&self, id: u64, request: SpaceRequest, repaint: Repaint) {
+        let Some(job) = self.mgr.jobs.iter().find(|j| j.id == id) else {
+            return;
+        };
+        let shared = job.shared.clone();
+        let tx = self.space_tx.clone();
+        std::thread::spawn(move || {
+            if let Some(lack) = shortage(&request.batches, request.pending) {
+                let drive = shared.lock().dest_label.clone();
+                if tx.send((drive, lack)).is_ok() {
+                    repaint();
+                }
+            }
+        });
     }
 
     fn paste_into(&mut self, ctx: &egui::Context, dest: PathBuf) {
@@ -676,6 +703,11 @@ impl App {
                 Event::Tray(TrayEvent::Exit) => self.request_exit(ctx),
                 Event::Tray(TrayEvent::Widget) => self.set_widget(!self.settings.widget),
             }
+        }
+
+        while let Ok((drive, lack)) = self.space_rx.try_recv() {
+            let text = format!("{drive}: {}", fill(self.t(K::SpaceShort), &size_str(lack)));
+            self.notify(self.t(K::NotifSpace), text, DANGER);
         }
 
         let w = self.worker_cfg();

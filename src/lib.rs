@@ -12,6 +12,7 @@ pub mod config;
 pub mod copier;
 pub mod fsops;
 pub mod lists;
+pub mod space;
 pub mod usb;
 
 pub use common::{CollisionAction, CopyAction, CopyErrorAction, SizeUnit};
