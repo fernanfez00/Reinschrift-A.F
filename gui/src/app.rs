@@ -1943,8 +1943,14 @@ impl App {
     /// Ajusta el alto de la ventana al contenido (el ancho es fijo, como en el diseño) y la agranda
     /// mientras hay un diálogo abierto.
     fn fit_window(&mut self, ctx: &egui::Context) {
-        let chrome = detail::TITLE_H_PUB + detail::FOOTER_H_PUB;
-        let base_h = theme::clamp_height((chrome + self.content_h + 5.0).max(120.0));
+        let chrome = detail::TITLE_H_PUB + detail::VARIANTS_H_PUB + detail::FOOTER_H_PUB;
+        let wanted = (chrome + self.content_h + 5.0).max(120.0);
+        // las alturas fijas de los temas con piel solo valen para la vista clásica
+        let base_h = if self.settings.variant == 0 {
+            theme::clamp_height(wanted)
+        } else {
+            wanted
+        };
         let win_w = theme::win_w();
         let mut want = egui::vec2(win_w, base_h.ceil());
         if self.settings_dlg.is_some() {
@@ -2048,6 +2054,7 @@ impl eframe::App for App {
         }
 
         self.header(ui);
+        self.variant_bar(ui);
         self.footer(ui);
         self.central(ui);
 

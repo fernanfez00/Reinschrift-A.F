@@ -53,6 +53,8 @@ pub struct Settings {
     pub phone: bool,
     /// Widget flotante con el progreso.
     pub widget: bool,
+    /// Vista: 0 clásica, 1 compacta, 2 cuadrícula Multi-USB.
+    pub variant: u8,
     /// Guardar las copias sin terminar en Documentos\REVISAR PENDIENTES.
     pub save_pending: bool,
 }
@@ -70,6 +72,7 @@ impl Default for Settings {
             intercept: false,
             phone: false,
             widget: false,
+            variant: 0,
             save_pending: false,
         }
     }
@@ -120,6 +123,13 @@ impl Settings {
             intercept: flag(&cfg, "Gui.Intercept", d.intercept),
             phone: flag(&cfg, "Gui.Phone", d.phone),
             widget: flag(&cfg, "Gui.Widget", d.widget),
+            variant: if flag(&cfg, "Gui.ViewCompact", false) {
+                1
+            } else if flag(&cfg, "Gui.ViewGrid", false) {
+                2
+            } else {
+                0
+            },
             save_pending: flag(&cfg, "Gui.SavePending", d.save_pending),
             lang_pref,
             theme,
@@ -176,6 +186,9 @@ impl Settings {
         x.insert("Gui.Intercept".into(), (self.intercept as u8).to_string());
         x.insert("Gui.Phone".into(), (self.phone as u8).to_string());
         x.insert("Gui.Widget".into(), (self.widget as u8).to_string());
+        for (key, id) in [("Gui.ViewCompact", 1), ("Gui.ViewGrid", 2)] {
+            x.insert(key.into(), ((self.variant == id) as u8).to_string());
+        }
         x.insert(
             "Gui.SavePending".into(),
             (self.save_pending as u8).to_string(),

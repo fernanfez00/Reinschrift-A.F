@@ -253,6 +253,10 @@ strings! {
     NotifNotFound => "No se encuentra el archivo", "File not found";
     NotifSpace => "No hay espacio suficiente", "Not enough space";
     SpaceShort => "no cabe lo añadido, faltan al menos {}", "the new files do not fit, at least {} short";
+    ViewClassic => "Clásica", "Classic";
+    ViewCompact => "Compacta", "Compact";
+    ViewGrid => "Multi-USB", "Multi-USB";
+    NeedsAnswer => "Necesita tu respuesta", "Needs your answer";
     NotifQueued => "Añadido a la cola", "Added to queue";
     AddedToQueue => "Añadido a la cola de la copia en curso hacia {}", "Added to the queue of the running copy to {}";
     StatCopyingTo => "Copiando a {}", "Copying to {}";

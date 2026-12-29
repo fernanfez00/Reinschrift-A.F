@@ -19,6 +19,8 @@ use crate::theme::{
 };
 
 /// Alto de la barra de título y de la barra de estado.
+const VARIANTS_H: f32 = 32.0;
+pub(super) const VARIANTS_H_PUB: f32 = VARIANTS_H;
 const TITLE_H: f32 = 38.0;
 const FOOTER_H: f32 = 23.0;
 /// Alto del contenido de las pestañas del cajón (más bajo en Cosmos para la proporción 580×490).
@@ -691,6 +693,105 @@ impl App {
             });
     }
 
+    /// Selector de vista, bajo la barra de título.
+    pub(super) fn variant_bar(&mut self, ui: &mut Ui) {
+        egui::Panel::top("variants")
+            .exact_size(VARIANTS_H)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(8, 4)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let names = [K::ViewClassic, K::ViewCompact, K::ViewGrid];
+                    for (id, name) in (0u8..).zip(names) {
+                        let on = self.settings.variant == id;
+                        if ui.selectable_label(on, self.t(name)).clicked() && !on {
+                            self.settings.variant = id;
+                            let _ = self.settings.save();
+                        }
+                    }
+                });
+            });
+    }
+
+    /// Modo reducido: nombre, barra, velocidad, tiempo restante y controles.
+    fn compact_view(&mut self, ui: &mut Ui, v: &View, actions: &mut Vec<Action>) {
+        let p = palette(ui.visuals().dark_mode);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&v.dest_label).strong());
+            ui.label(RichText::new(format!("{:.0} %", v.frac * 100.0)).size(20.0));
+        });
+        crate::theme::total_bar(ui, v.frac, p.card_stroke);
+        let eta = v.eta.map_or_else(|| "--:--".into(), format_duration);
+        ui.label(
+            RichText::new(format!("{}   {eta}", speed_str(v.speed)))
+                .size(12.0)
+                .color(p.weak),
+        );
+        ui.add(egui::Label::new(file_name(&v.cur_src)).truncate());
+        if let Some(prompt) = &v.prompt {
+            self.prompt_ui(ui, v, prompt);
+        }
+        self.controls(ui, v, actions);
+    }
+
+    /// Una tarjeta por copia (hay una por unidad de destino). Al pulsarla, vista clásica.
+    fn grid_view(&mut self, ui: &mut Ui, views: &[View]) {
+        let p = palette(ui.visuals().dark_mode);
+        let mut open = None;
+        let width = (ui.available_width() - 8.0) / 2.0;
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .show(ui, |ui| {
+                for row in views.chunks(2) {
+                    ui.horizontal_top(|ui| {
+                        for v in row {
+                            let card = egui::Frame::new()
+                                .fill(p.card)
+                                .stroke(Stroke::new(1.0, p.card_stroke))
+                                .corner_radius(12)
+                                .inner_margin(Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(width - 18.0);
+                                        ui.add(
+                                            egui::Label::new(RichText::new(&v.dest_label).strong())
+                                                .truncate(),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!("{:.0} %", v.frac * 100.0))
+                                                .size(24.0),
+                                        );
+                                        crate::theme::total_bar(ui, v.frac, p.card_stroke);
+                                        let line = if v.prompt.is_some() {
+                                            RichText::new(self.t(K::NeedsAnswer)).color(WARN)
+                                        } else {
+                                            RichText::new(speed_str(v.speed)).color(p.weak)
+                                        };
+                                        ui.label(line.size(12.0));
+                                    });
+                                });
+                            let rect = card.response.rect;
+                            crate::theme::decorate(
+                                ui.painter(),
+                                rect,
+                                12,
+                                crate::theme::Deco::Card,
+                            );
+                            let id = egui::Id::unique(("usb_card", v.id));
+                            if ui.interact(rect, id, Sense::click()).clicked() {
+                                open = Some(v.id);
+                            }
+                        }
+                    });
+                }
+            });
+        if let Some(id) = open {
+            self.selected = Some(id);
+            self.settings.variant = 0;
+            let _ = self.settings.save();
+        }
+    }
+
     fn main_view(&mut self, ui: &mut Ui) {
         let views = self.views();
 
@@ -723,10 +824,19 @@ impl App {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing =
                     egui::vec2(crate::theme::gap(), crate::theme::gap());
+                if self.settings.variant == 2 {
+                    self.staged_banner(ui);
+                    self.grid_view(ui, &views);
+                    return;
+                }
                 if views.len() > 1 {
                     self.job_strip(ui, &views);
                 }
                 self.staged_banner(ui);
+                if self.settings.variant == 1 {
+                    self.compact_view(ui, v, &mut actions);
+                    return;
+                }
                 self.pills(ui, v);
                 self.transfer_card(ui, v);
                 if let Some(prompt) = &v.prompt {
@@ -735,7 +845,7 @@ impl App {
                 self.controls(ui, v, &mut actions);
             });
 
-        if !self.collapsed.contains(&v.id) {
+        if self.settings.variant == 0 && !self.collapsed.contains(&v.id) {
             self.drawer(ui, v, &mut actions);
         }
 
