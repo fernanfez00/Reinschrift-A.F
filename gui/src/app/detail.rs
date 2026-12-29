@@ -118,7 +118,7 @@ fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Respon
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::proportional(11.0),
+        egui::FontId::proportional(12.0),
         fg,
     );
     resp
@@ -432,7 +432,7 @@ impl App {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(p.bg)
+                    .fill(Color32::TRANSPARENT)
                     .corner_radius(radius)
                     .inner_margin(Margin::symmetric(10, 0)),
             )
@@ -530,7 +530,7 @@ impl App {
                                             r.center(),
                                             egui::Align2::CENTER_CENTER,
                                             t,
-                                            egui::FontId::proportional(9.0),
+                                            egui::FontId::proportional(10.0),
                                             amber(),
                                         );
                                     }
@@ -682,9 +682,8 @@ impl App {
     // ---------------------------------------------------------------- centro
 
     pub(super) fn central(&mut self, ui: &mut Ui) {
-        let p = palette(ui.visuals().dark_mode);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(p.bg))
+            .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                 let measured = ui.scope(|ui| self.main_view(ui)).response.rect.height();
@@ -767,7 +766,7 @@ impl App {
             );
             ui.add_space(4.0);
             ui.label(RichText::new(self.t(K::EmptyTitle)).size(14.0).strong());
-            ui.label(RichText::new(self.t(K::EmptyHint)).size(11.0).color(p.weak));
+            ui.label(RichText::new(self.t(K::EmptyHint)).size(12.0).color(p.weak));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 let total = 300.0;
@@ -824,7 +823,7 @@ impl App {
                             rect.center(),
                             egui::Align2::CENTER_CENTER,
                             text,
-                            egui::FontId::proportional(11.0),
+                            egui::FontId::proportional(12.0),
                             if sel { p.text } else { p.weak },
                         );
                         if resp.clicked() {
@@ -873,7 +872,7 @@ impl App {
             theme::pill_icon(p.weak, dst),
         );
         let lab = self.t(label);
-        let font = egui::FontId::proportional(11.0);
+        let font = egui::FontId::proportional(12.0);
         let lw = text_w(ui, lab, 11.0);
         let x = rect.min.x + 28.0;
         let pt = ui.painter();
@@ -895,7 +894,7 @@ impl App {
             egui::pos2(vx, rect.center().y),
             egui::Align2::LEFT_CENTER,
             &shown,
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(12.0),
             p.text,
         );
         if let Some(e) = extra {
@@ -991,7 +990,7 @@ impl App {
                             Phase::Finished | Phase::Cancelled => format_hms(v.elapsed),
                             _ => String::new(),
                         };
-                        ui.label(RichText::new(right).size(10.5).color(p.weak));
+                        ui.label(RichText::new(right).size(10.0).color(p.weak));
                         let (name, bytes) = match v.phase {
                             Phase::Queued => (self.t(K::PhaseQueued).to_string(), String::new()),
                             Phase::Listing => (self.t(K::PhaseListing).to_string(), String::new()),
@@ -1009,7 +1008,7 @@ impl App {
                         };
                         // los tamaños van pegados a la derecha; el nombre (largo) se recorta con «…»
                         if !bytes.is_empty() {
-                            ui.label(RichText::new(bytes).size(10.5).color(p.weak));
+                            ui.label(RichText::new(bytes).size(10.0).color(p.weak));
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.add(
@@ -1041,12 +1040,12 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let eta = if v.paused { None } else { v.eta };
                         if !done {
-                            ui.label(RichText::new(hms_or_dash(eta)).size(10.5).color(p.weak));
-                            ui.label(RichText::new("•").size(10.5).color(p.weak));
+                            ui.label(RichText::new(hms_or_dash(eta)).size(10.0).color(p.weak));
+                            ui.label(RichText::new("•").size(10.0).color(p.weak));
                         }
                         ui.label(
                             RichText::new(format!("{:.0}%", v.frac * 100.0))
-                                .size(10.5)
+                                .size(10.0)
                                 .strong()
                                 .color(accent()),
                         );
@@ -1079,7 +1078,7 @@ impl App {
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(head)
-                                        .size(11.0)
+                                        .size(12.0)
                                         .color(p.text.gamma_multiply(0.85)),
                                 )
                                 .truncate(),
@@ -1104,14 +1103,14 @@ impl App {
                     if done && v.phase == Phase::Finished {
                         ui.label(
                             RichText::new(self.t(K::CopiedDone))
-                                .size(11.5)
+                                .size(12.0)
                                 .color(p.weak),
                         );
                     } else {
-                        ui.label(RichText::new(self.t(K::CopiedOf)).size(11.5).color(p.weak));
+                        ui.label(RichText::new(self.t(K::CopiedOf)).size(12.0).color(p.weak));
                         ui.label(
                             RichText::new(size_str(v.total_size))
-                                .size(13.0)
+                                .size(12.0)
                                 .strong()
                                 .color(p.text.gamma_multiply(0.9)),
                         );
@@ -1144,7 +1143,7 @@ impl App {
                             };
                             ui.label(
                                 RichText::new(txt)
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(p.text.gamma_multiply(0.92)),
                             );
                             if v.phase == Phase::Copying && !v.paused && v.speed >= 1.0 {
@@ -1153,7 +1152,7 @@ impl App {
                                         "({} KB/s)",
                                         group3((v.speed / 1024.0) as i64)
                                     ))
-                                    .size(10.5)
+                                    .size(10.0)
                                     .color(p.weak),
                                 );
                             }
@@ -1294,7 +1293,7 @@ impl App {
                     for (t, label) in items {
                         let sel = t == tab;
                         let color = if sel { p.text } else { p.weak };
-                        let font = egui::FontId::proportional(11.0);
+                        let font = egui::FontId::proportional(12.0);
                         let w = text_w(ui, &label, 11.0) + 16.0;
                         let (rect, resp) =
                             ui.allocate_exact_size(egui::vec2(w, 30.0), Sense::click());
@@ -1571,7 +1570,7 @@ impl App {
                     }
                     _ => self.t(k).to_uppercase(),
                 },
-                egui::FontId::proportional(9.5),
+                egui::FontId::proportional(10.0),
                 if k == K::ColSize { accent() } else { p.weak },
             );
             x += w;
@@ -1595,7 +1594,7 @@ impl App {
                 if v.pending.is_empty() {
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(self.t(K::NoPending)).size(11.0).color(p.weak));
+                        ui.label(RichText::new(self.t(K::NoPending)).size(12.0).color(p.weak));
                     });
                 }
                 for (idx, it) in v.pending.iter().enumerate() {
@@ -1640,21 +1639,21 @@ impl App {
                         egui::pos2(rect.min.x + pad, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         name,
-                        egui::FontId::proportional(11.5),
+                        egui::FontId::proportional(12.0),
                         p.text,
                     );
                     pt.text(
                         egui::pos2(rect.min.x + cols[0] + cols[1] - pad, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
                         size_str(it.size),
-                        egui::FontId::proportional(11.0),
+                        egui::FontId::proportional(12.0),
                         p.weak,
                     );
                     pt.text(
                         egui::pos2(rect.max.x - pad, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
                         status,
-                        egui::FontId::proportional(11.0),
+                        egui::FontId::proportional(12.0),
                         scol,
                     );
                     resp.clone().on_hover_text(format!(
@@ -1753,7 +1752,7 @@ impl App {
                             [c + egui::vec2(-1.5, 4.0), c + egui::vec2(5.5, -4.0)],
                             st,
                         );
-                        ui.label(RichText::new(self.t(K::NoErrorsTitle)).size(11.5).strong());
+                        ui.label(RichText::new(self.t(K::NoErrorsTitle)).size(12.0).strong());
                         ui.label(
                             RichText::new(self.t(K::NoErrorsHint))
                                 .size(10.0)
@@ -1774,7 +1773,7 @@ impl App {
                                         file_name(&e.target),
                                         e.text
                                     ))
-                                    .size(10.5)
+                                    .size(10.0)
                                     .color(p.weak),
                                 );
                             }
@@ -1825,8 +1824,8 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(title).size(11.5).strong());
-                ui.label(RichText::new(desc).size(9.5).color(p.weak));
+                ui.label(RichText::new(title).size(12.0).strong());
+                ui.label(RichText::new(desc).size(10.0).color(p.weak));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), control);
         });
@@ -1880,7 +1879,7 @@ impl App {
                                 }
                                 ui.label(
                                     RichText::new(kb_label(v.throttle_kb))
-                                        .size(11.0)
+                                        .size(12.0)
                                         .color(p.weak),
                                 );
                             });
@@ -1979,26 +1978,26 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(self.t(K::GraphTitle))
-                            .size(10.5)
+                            .size(10.0)
                             .color(p.weak),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(speed_str(avg))
-                                .size(10.5)
+                                .size(10.0)
                                 .strong()
                                 .color(accent()),
                         );
                         ui.label(
                             RichText::new(format!("{}:", self.t(K::GraphAvg)))
-                                .size(10.5)
+                                .size(10.0)
                                 .color(p.weak),
                         );
                         ui.add_space(8.0);
-                        ui.label(RichText::new(speed_str(v.peak)).size(10.5).strong());
+                        ui.label(RichText::new(speed_str(v.peak)).size(10.0).strong());
                         ui.label(
                             RichText::new(format!("{}:", self.t(K::GraphPeak)))
-                                .size(10.5)
+                                .size(10.0)
                                 .color(p.weak),
                         );
                     });
@@ -2037,12 +2036,12 @@ impl App {
                     accent(),
                 );
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("-30s").size(9.5).color(p.weak));
+                    ui.label(RichText::new("-30s").size(10.0).color(p.weak));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(self.t(K::GraphNow)).size(9.5).color(p.weak));
+                        ui.label(RichText::new(self.t(K::GraphNow)).size(10.0).color(p.weak));
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.add_space((ui.available_width() / 2.0 - 40.0).max(0.0));
-                            ui.label(RichText::new("-15s").size(9.5).color(p.weak));
+                            ui.label(RichText::new("-15s").size(10.0).color(p.weak));
                         });
                     });
                 });

@@ -1876,12 +1876,12 @@ impl App {
                                     if !t.title.is_empty() {
                                         ui.label(
                                             RichText::new(&t.title)
-                                                .size(12.5)
+                                                .size(12.0)
                                                 .strong()
                                                 .color(p.text),
                                         );
                                     }
-                                    ui.label(RichText::new(&t.text).size(11.0).color(p.text));
+                                    ui.label(RichText::new(&t.text).size(12.0).color(p.text));
                                 });
                                 if ui.small_button("✖").clicked() {
                                     close = Some(i);
@@ -1920,7 +1920,7 @@ impl App {
                 rect.center(),
                 Align2::CENTER_CENTER,
                 self.t(K::DropHere),
-                egui::FontId::proportional(26.0),
+                egui::FontId::proportional(24.0),
                 Color32::WHITE,
             );
         }
@@ -2033,7 +2033,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.handle_close(&ctx);
         self.paint_window_frame(&ctx);
-        if theme::skin_active() {
+        {
             let radius = if self.custom_frame() {
                 detail::WIN_R_PUB
             } else {

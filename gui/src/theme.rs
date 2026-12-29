@@ -583,6 +583,9 @@ fn bevel(p: &Painter, rect: Rect, r: f32, strength: f32) {
 
 /// Acabado propio de cada tema sobre una caja ya pintada (contorno, bisel, filete…).
 pub fn decorate(p: &Painter, rect: Rect, radius: u8, d: Deco) {
+    if matches!(d, Deco::Card) {
+        glass(p, rect, radius);
+    }
     let Some(k) = skin() else {
         return;
     };
@@ -750,7 +753,7 @@ pub fn toast_style() -> Option<[Color32; 3]> {
 /// Ancho de la ventana: Cosmos sigue la proporción de TeraCopy/SuperCopier (≈580 px).
 pub fn win_w() -> f32 {
     if skin_active() {
-        580.0
+        584.0
     } else {
         480.0
     }
@@ -759,28 +762,20 @@ pub fn win_w() -> f32 {
 /// Alto del contenido de las pestañas del cajón (Cosmos: ventana expandida de ≈580×490).
 pub fn drawer_h() -> f32 {
     if skin_active() {
-        165.0
+        168.0
     } else {
-        214.0
+        216.0
     }
 }
 
 /// Margen exterior del contenido y de la tarjeta (Cosmos es más apretado para el modo compacto).
 pub fn pad() -> i8 {
-    if skin_active() {
-        6
-    } else {
-        10
-    }
+    8
 }
 
 /// Separación vertical entre las filas de la tarjeta de transferencia.
 pub fn card_gap() -> f32 {
-    if skin_active() {
-        2.0
-    } else {
-        4.0
-    }
+    4.0
 }
 
 /// Separación vertical entre bloques.
@@ -798,9 +793,9 @@ pub fn clamp_height(h: f32) -> f32 {
     if !skin_active() {
         h
     } else if h >= 400.0 {
-        h.clamp(470.0, 510.0)
+        h.clamp(472.0, 536.0)
     } else {
-        h.clamp(265.0, 290.0)
+        h.clamp(264.0, 312.0)
     }
 }
 
@@ -1122,9 +1117,9 @@ pub fn apply(ctx: &egui::Context, pref: ThemePref) {
     ctx.all_styles_mut(|s| {
         // Medidas: la variante compacta reduce márgenes, relleno y tamaños de letra.
         let (gap, pad, margin, height, heading, body, small) = if compact {
-            (6.0, egui::vec2(10.0, 4.0), 10, 26.0, 19.0, 13.0, 11.0)
+            (8.0, egui::vec2(8.0, 4.0), 8, 24.0, 20.0, 14.0, 10.0)
         } else {
-            (8.0, egui::vec2(12.0, 6.0), 14, 28.0, 22.0, 14.5, 12.0)
+            (8.0, egui::vec2(16.0, 8.0), 16, 32.0, 24.0, 14.0, 12.0)
         };
         s.spacing.item_spacing = egui::vec2(gap, gap);
         s.spacing.button_padding = pad;
@@ -1251,9 +1246,38 @@ fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32, alpha: u8)
     painter.add(Shape::mesh(mesh));
 }
 
+/// Fondo a ventana completa con luz ambiental, para los temas sin piel. Es estático: no
+/// obliga a repintar.
+fn ambient(painter: &Painter, rect: Rect, radius: u8) {
+    let dark = painter.ctx().global_style().visuals.dark_mode;
+    painter.rect_filled(rect, radius, palette(dark).bg);
+    let p = painter.with_clip_rect(rect.shrink(radius as f32 * 0.3));
+    let m = rect.width().max(rect.height());
+    let alpha = if dark { 34 } else { 24 };
+    glow(&p, rect.left_top(), m * 0.7, accent(), alpha);
+    glow(&p, rect.right_bottom(), m * 0.6, VIOLET, alpha);
+}
+
+/// Vidrio en capas: borde interior tenue y un filo de luz arriba.
+fn glass(p: &Painter, rect: Rect, radius: u8) {
+    let r = radius as f32;
+    p.rect_stroke(
+        rect.shrink(1.5),
+        radius.saturating_sub(1),
+        egui::Stroke::new(1.0, Color32::from_white_alpha(14)),
+        egui::StrokeKind::Inside,
+    );
+    p.hline(
+        rect.left() + r..=rect.right() - r,
+        rect.top() + 1.0,
+        egui::Stroke::new(1.0, Color32::from_white_alpha(48)),
+    );
+}
+
 /// Fondo de los temas con piel: espacio profundo con resplandores y un motivo animado propio.
 pub fn paint_backdrop(painter: &Painter, rect: Rect, radius: u8, time: f64) {
     let Some(k) = skin() else {
+        ambient(painter, rect, radius);
         return;
     };
     let t = time as f32;
