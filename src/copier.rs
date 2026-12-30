@@ -16,10 +16,10 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, sync_channel};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::common::*;
 use crate::fsops;
@@ -191,6 +191,112 @@ const LARGE_FILE: u64 = 32 * 1024 * 1024;
 const LARGE_BLOCK: usize = 4 * 1024 * 1024;
 const LARGE_QUEUE_DEPTH: usize = 8;
 
+/// Tiempo de espera por defecto de una lectura en el modo «disco con problemas».
+pub const DEFAULT_READ_TIMEOUT_SECS: u32 = 20;
+/// Lecturas atascadas seguidas tras las que se pone la copia en pausa: el disco ya no responde.
+const MAX_STALLS: u32 = 5;
+
+/// Lo que el hilo lector envía al escritor.
+enum ReadMsg {
+    /// Origen abierto; lleva su fecha de modificación.
+    Opened(Option<SystemTime>),
+    Data(Block),
+    Failed(io::Error),
+}
+
+/// Orden de empezar a leer.
+struct ReadPlan {
+    offset: u64,
+    len: u64,
+    chunk: usize,
+    align: bool,
+}
+
+/// Resultado de esperar al hilo lector.
+enum Wait {
+    Got(ReadMsg),
+    /// Cancelado o saltado por el usuario.
+    Abort,
+    TimedOut,
+    Closed,
+}
+
+/// Hilo lector. No se une con `scope`: si una lectura se queda colgada en un sector dañado,
+/// el copiador lo abandona y sigue con el siguiente fichero.
+fn read_source(
+    src: &Path,
+    tx: &SyncSender<ReadMsg>,
+    plan_rx: &Receiver<ReadPlan>,
+    free_rx: &Receiver<Block>,
+    max_blocks: usize,
+) -> io::Result<()> {
+    // siempre con lectura anticipada: el disco lento puede ser el origen (externo -> PC)
+    let mut sfile = fsops::open_source(src, true)?;
+    let modified = sfile.metadata()?.modified().ok();
+    if tx.send(ReadMsg::Opened(modified)).is_err() {
+        return Ok(());
+    }
+    let Ok(plan) = plan_rx.recv() else {
+        return Ok(());
+    };
+    if plan.offset > 0 {
+        sfile.seek(SeekFrom::Start(plan.offset))?;
+    }
+    let mut left = plan.len;
+    let mut made = 0usize;
+    while left > 0 {
+        let n = (plan.chunk as u64).min(left) as usize;
+        let full = (plan.chunk as u64).min(plan.len) as usize;
+        let cap = if plan.align { round_up(full) } else { full };
+        let mut blk = match free_rx.try_recv() {
+            Ok(b) => b,
+            Err(_) if made < max_blocks => {
+                made += 1;
+                Block::new(cap)
+            }
+            Err(_) => match free_rx.recv() {
+                Ok(b) => b,
+                Err(_) => break, // el escritor terminó
+            },
+        };
+        let k = read_full(&mut sfile, &mut blk.spare_mut()[..n])?;
+        if k == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "el fichero origen es más corto de lo esperado",
+            ));
+        }
+        blk.set_len(k);
+        left -= k as u64;
+        if tx.send(ReadMsg::Data(blk)).is_err() {
+            break; // el escritor terminó (cancelado, saltado o error)
+        }
+    }
+    Ok(())
+}
+
+/// Pide al sistema que aborte la lectura bloqueada de `h` (el controlador puede ignorarlo).
+#[cfg(windows)]
+fn cancel_blocked_io(h: &JoinHandle<()>) {
+    use std::os::windows::io::AsRawHandle;
+    // SAFETY: el descriptor del hilo es válido mientras exista el `JoinHandle`.
+    unsafe {
+        windows_sys::Win32::System::IO::CancelSynchronousIo(h.as_raw_handle() as _);
+    }
+}
+
+#[cfg(not(windows))]
+fn cancel_blocked_io(_h: &JoinHandle<()>) {}
+
+/// Raíz de la unidad de `p` si ya no está accesible (disco desconectado).
+fn missing_root(p: &Path) -> Option<PathBuf> {
+    let root: PathBuf = p
+        .components()
+        .take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir))
+        .collect();
+    (!root.as_os_str().is_empty() && !root.exists()).then_some(root)
+}
+
 /// Eventos del copiador. Todos tienen una implementación por defecto
 /// "razonable y no interactiva".
 pub trait CopyEvents {
@@ -297,6 +403,30 @@ pub struct Copier<E: CopyEvents> {
     pub throttle_interval_ms: u64,
     pub action_names: ActionNames,
 
+    // ---- disco con problemas
+    /// Saltar sin preguntar el fichero que falle o deje de responder.
+    pub skip_bad_files: bool,
+    /// Tiempo máximo sin recibir datos antes de saltar el fichero (solo con `skip_bad_files`).
+    pub read_timeout: Duration,
+    /// Reintentos antes de saltar (continúan donde se quedaron).
+    pub bad_retries: u32,
+    /// Bloque máximo de lectura con `skip_bad_files` (bytes; 0: sin límite).
+    pub bad_block_size: usize,
+    /// Ficheros atascados seguidos tras los que se pausa (0: nunca).
+    pub max_stalls: u32,
+    /// CSV donde se anota cada fichero saltado.
+    pub skip_log: Option<PathBuf>,
+    /// El reintento debe empezar de cero: lo que hay en el destino no lo escribimos nosotros.
+    restart_retry: bool,
+    /// El intento en curso está reanudando un destino.
+    resuming: bool,
+    /// Lectores colgados que se abandonaron y aún no han terminado.
+    stuck: Vec<JoinHandle<()>>,
+    /// Ficheros atascados seguidos.
+    stalls: u32,
+    /// El destino del fichero en curso ya se abrió (solo entonces se puede borrar).
+    dest_opened: bool,
+
     // ---- optimizaciones para memorias USB (véase [`crate::usb`])
     /// Cuándo se aplican.
     pub usb_mode: UsbMode,
@@ -378,6 +508,17 @@ impl<E: CopyEvents> Copier<E> {
             throttle_speed_limit_kb: 1024,
             throttle_interval_ms: 1000,
             action_names: ActionNames::default(),
+            skip_bad_files: false,
+            read_timeout: Duration::from_secs(DEFAULT_READ_TIMEOUT_SECS as u64),
+            bad_retries: 0,
+            bad_block_size: 0,
+            max_stalls: MAX_STALLS,
+            skip_log: None,
+            restart_retry: false,
+            resuming: false,
+            stuck: Vec::new(),
+            stalls: 0,
+            dest_opened: false,
             usb_mode: UsbMode::Off,
             usb_block_size: DEFAULT_BLOCK_KB as usize * 1024,
             usb_queue_depth: DEFAULT_QUEUE_DEPTH as usize,
@@ -1050,6 +1191,10 @@ impl<E: CopyEvents> Copier<E> {
             text: err.to_string(),
             try_count: f.copy_try_count,
         };
+        if self.skip_bad_files {
+            self.skip_bad_file(&info, err.kind());
+            return;
+        }
         let action = self.events.on_copy_error(&info);
         match action {
             // `None` se trata como omitir para no quedar en un bucle
@@ -1071,6 +1216,127 @@ impl<E: CopyEvents> Copier<E> {
                 again.copy_try_count = f.copy_try_count;
                 self.file_list.add(again);
             }
+        }
+    }
+
+    /// Modo «disco con problemas»: anota el error y sigue. Si lo que falta es la unidad
+    /// entera, espera a que vuelva y repite el fichero en vez de saltarse toda la lista.
+    fn skip_bad_file(&mut self, info: &CopyErrorInfo, kind: io::ErrorKind) {
+        let a = self.action_names.copy.clone();
+        if let Some(root) = missing_root(&info.src).or_else(|| missing_root(&info.dest)) {
+            self.generic_error(
+                &a,
+                &root,
+                "unidad desconectada: esperando a que vuelva / drive lost: waiting for it",
+            );
+            while !root.exists() && !self.cancel.load(Ordering::Relaxed) {
+                self.poll_commands(true);
+                if self.events.skip_current() {
+                    self.current.next_action = CopyAction::NextFile;
+                    return;
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            self.current.next_action = if self.cancel.load(Ordering::Relaxed) {
+                CopyAction::Cancel
+            } else {
+                CopyAction::Retry
+            };
+            return;
+        }
+        if info.try_count >= 0 && (info.try_count as u32) <= self.bad_retries {
+            let msg = format!("{} (reintentando / retrying)", info.text);
+            self.generic_error(&a, &info.src, &msg);
+            self.sleep_interruptible(Duration::from_millis(self.error_retry_interval_ms));
+            self.current.next_action = CopyAction::Retry;
+            return;
+        }
+        self.generic_error(&a, &info.src, &info.text);
+        if let Err(e) = self.append_skip_log(info) {
+            if let Some(path) = self.skip_log.take() {
+                self.generic_error(&a, &path, &e.to_string());
+            }
+        }
+        self.current.next_action = CopyAction::NextFile;
+        if kind != io::ErrorKind::TimedOut {
+            self.stalls = 0;
+            return;
+        }
+        self.stalls += 1;
+        if self.max_stalls > 0 && self.stalls >= self.max_stalls {
+            // seguir solo serviría para saltarse todo lo demás y forzar un disco que se muere
+            self.stalls = 0;
+            self.pause.store(true, Ordering::Relaxed);
+            self.generic_error(
+                &a,
+                &info.src,
+                "el disco no responde: copia en pausa / drive not responding: copy paused",
+            );
+        }
+    }
+
+    /// Añade el fichero saltado al CSV (con BOM para que Excel respete los acentos).
+    fn append_skip_log(&self, info: &CopyErrorInfo) -> io::Result<()> {
+        let Some(path) = &self.skip_log else {
+            return Ok(());
+        };
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        if f.metadata()?.len() == 0 {
+            f.write_all("\u{feff}origen,destino,motivo,intentos\r\n".as_bytes())?;
+        }
+        let q = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        let line = format!(
+            "{},{},{},{}\r\n",
+            q(&info.src.to_string_lossy()),
+            q(&info.dest.to_string_lossy()),
+            q(&info.text),
+            info.try_count
+        );
+        f.write_all(line.as_bytes())
+    }
+
+    /// Espera el siguiente mensaje del lector sin bloquearse: se puede saltar, cancelar o
+    /// pausar aunque el disco esté colgado.
+    fn wait_read(&mut self, rx: &Receiver<ReadMsg>) -> Wait {
+        let mut since = Instant::now();
+        loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(m) => return Wait::Got(m),
+                Err(RecvTimeoutError::Disconnected) => return Wait::Closed,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            self.poll_commands(true);
+            if self.cancel.load(Ordering::Relaxed) || self.events.skip_current() {
+                return Wait::Abort;
+            }
+            if self.pause.load(Ordering::Relaxed) {
+                since = Instant::now();
+            } else if self.skip_bad_files && since.elapsed() >= self.read_timeout {
+                return Wait::TimedOut;
+            }
+        }
+    }
+
+    /// Da tiempo a que un lector colgado suelte el disco: si no, el siguiente fichero
+    /// también agotaría su plazo esperando detrás.
+    fn wait_stuck_readers(&mut self) {
+        let start = Instant::now();
+        loop {
+            self.stuck.retain(|h| !h.is_finished());
+            if self.stuck.is_empty()
+                || start.elapsed() >= self.read_timeout * 3
+                || self.cancel.load(Ordering::Relaxed)
+            {
+                return;
+            }
+            self.poll_commands(true);
+            if self.events.skip_current() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -1160,7 +1426,9 @@ impl<E: CopyEvents> Copier<E> {
         };
         let src = self.src_full(&f);
         let dest = self.dest_full(&f);
-        let resume = self.current.next_action == CopyAction::Retry;
+        let restart = std::mem::take(&mut self.restart_retry);
+        let resume = self.current.next_action == CopyAction::Retry && !restart;
+        self.resuming = resume;
         self.current.copied_size = 0;
         self.current.skipped_size = 0;
 
@@ -1170,7 +1438,11 @@ impl<E: CopyEvents> Copier<E> {
         match res {
             Ok(()) => true,
             Err(e) => {
+                // si no se llegó a abrir el destino, un reintento no puede «reanudar» lo que
+                // hubiera allí de antes: mezclaría dos ficheros distintos
+                let restart = !self.dest_opened && !self.resuming;
                 self.copy_error(&e);
+                self.restart_retry = restart && self.current.next_action == CopyAction::Retry;
                 false
             }
         }
@@ -1229,9 +1501,45 @@ impl<E: CopyEvents> Copier<E> {
         resume: bool,
     ) -> io::Result<()> {
         let usb = self.usb_active_for(dest);
-        // siempre con lectura anticipada: el disco lento puede ser el origen (externo -> PC)
-        let mut sfile = fsops::open_source(src, true)?;
-        let src_modified = sfile.metadata()?.modified().ok();
+        self.dest_opened = false;
+        self.wait_stuck_readers();
+
+        let depth = if usb {
+            self.usb_queue_depth.max(1)
+        } else if self.buffer_size >= 64 * 1024 && src_size as u64 >= LARGE_FILE {
+            LARGE_QUEUE_DEPTH
+        } else {
+            MAX_WAITING_IO
+        };
+        // Todo acceso al origen va en otro hilo: así una lectura colgada no detiene al copiador.
+        let (tx, rx) = sync_channel::<ReadMsg>(depth);
+        let (plan_tx, plan_rx) = sync_channel::<ReadPlan>(1);
+        // los bloques ya usados vuelven al lector por aquí y se reutilizan
+        let (free_tx, free_rx) = channel::<Block>();
+        let path = src.to_path_buf();
+        let reader = thread::spawn(move || {
+            if let Err(e) = read_source(&path, &tx, &plan_rx, &free_rx, depth + 2) {
+                let _ = tx.send(ReadMsg::Failed(e));
+            }
+        });
+        let timed_out = || {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "el disco dejó de responder: fichero saltado / drive stopped responding",
+            )
+        };
+        let src_modified = match self.wait_read(&rx) {
+            Wait::Got(ReadMsg::Opened(t)) => t,
+            Wait::Got(ReadMsg::Failed(e)) => return Err(e),
+            other => {
+                cancel_blocked_io(&reader);
+                self.stuck.push(reader);
+                return match other {
+                    Wait::Abort => Ok(()),
+                    _ => Err(timed_out()),
+                };
+            }
+        };
 
         // quitar atributos del destino (p. ej. solo lectura) para poder escribirlo
         let _ = fsops::clear_attributes(dest);
@@ -1262,6 +1570,7 @@ impl<E: CopyEvents> Copier<E> {
             (fsops::open_or_replace_dest(dest, resume)?, false)
         };
 
+        self.dest_opened = true;
         let mut skipped = 0i64;
         if resume {
             skipped = (dfile.metadata()?.len() as i64).min(src_size);
@@ -1272,7 +1581,6 @@ impl<E: CopyEvents> Copier<E> {
             }
             self.current.skipped_size = skipped;
             self.skipped_size += skipped;
-            sfile.seek(SeekFrom::Start(skipped as u64))?;
         }
 
         // reservar el tamaño final (menos fragmentación)
@@ -1287,30 +1595,40 @@ impl<E: CopyEvents> Copier<E> {
         let mut result: io::Result<()> = Ok(());
         let mut padded = false;
 
+        let mut abandoned = false;
         if src_size > 0 && skipped < src_size {
             let remaining = (src_size - skipped) as u64;
-            let (bufsize, depth) = if usb {
-                (
-                    block_size_for(self.usb_block_size, align),
-                    self.usb_queue_depth.max(1),
-                )
+            let bufsize = if usb {
+                block_size_for(self.usb_block_size, align)
             } else if large {
-                let size = self.buffer_size.max(LARGE_BLOCK);
-                (block_size_for(size, align), LARGE_QUEUE_DEPTH)
+                block_size_for(self.buffer_size.max(LARGE_BLOCK), align)
             } else {
-                (self.buffer_size.max(4096), MAX_WAITING_IO)
+                self.buffer_size.max(4096)
             };
-
-            let one_shot = (bufsize as u64).max(small_limit);
-            if remaining <= one_shot {
-                // Fichero de un solo bloque (lo habitual con muchos ficheros pequeños): se
-                // lee y se escribe aquí mismo, sin crear un hilo lector por fichero.
-                let n = remaining as usize;
-                let mut blk = Block::new(if align { round_up(n) } else { n });
-                match read_full(&mut sfile, &mut blk.spare_mut()[..n]) {
-                    Ok(k) if k == n => {
-                        blk.set_len(n);
-                        if let Err(e) = self.write_block(
+            // en un disco inestable, bloques más pequeños: avanza más fino y fuerza menos
+            let bufsize = if self.skip_bad_files && self.bad_block_size > 0 {
+                bufsize.min(block_size_for(self.bad_block_size, align))
+            } else {
+                bufsize
+            };
+            // un fichero pequeño se lee de una vez
+            let chunk = if remaining <= (bufsize as u64).max(small_limit) {
+                remaining as usize
+            } else {
+                bufsize
+            };
+            let _ = plan_tx.send(ReadPlan {
+                offset: skipped as u64,
+                len: remaining,
+                chunk,
+                align,
+            });
+            let mut left = remaining;
+            while left > 0 {
+                match self.wait_read(&rx) {
+                    Wait::Got(ReadMsg::Data(mut blk)) => {
+                        left = left.saturating_sub(blk.len() as u64);
+                        let r = self.write_block(
                             &mut dfile,
                             &mut blk,
                             align,
@@ -1318,100 +1636,47 @@ impl<E: CopyEvents> Copier<E> {
                             dest,
                             src_size,
                             &mut padded,
-                        ) {
-                            result = Err(e);
-                        }
-                    }
-                    Ok(_) => {
-                        result = Err(io::Error::new(
-                            io::ErrorKind::UnexpectedEof,
-                            "el fichero origen es más corto de lo esperado",
-                        ));
-                    }
-                    Err(e) => result = Err(e),
-                }
-            } else {
-                let (tx, rx) = sync_channel::<io::Result<Block>>(depth);
-                // Los bloques ya usados vuelven al lector por aquí: se reutilizan en vez de
-                // reservar y poner a cero memoria nueva para cada bloque.
-                let (free_tx, free_rx) = channel::<Block>();
-                let max_blocks = depth + 2; // en el canal + leyendo + escribiendo
-
-                thread::scope(|s| {
-                    // Hilo lector: va rellenando bloques mientras el escritor trabaja.
-                    s.spawn(move || {
-                        let mut left = remaining;
-                        let mut made = 0usize;
-                        while left > 0 {
-                            let n = (bufsize as u64).min(left) as usize;
-                            let mut blk = match free_rx.try_recv() {
-                                Ok(b) => b,
-                                Err(_) if made < max_blocks => {
-                                    made += 1;
-                                    Block::new(bufsize)
-                                }
-                                Err(_) => match free_rx.recv() {
-                                    Ok(b) => b,
-                                    Err(_) => break, // el escritor terminó
-                                },
-                            };
-                            match read_full(&mut sfile, &mut blk.spare_mut()[..n]) {
-                                Ok(0) => {
-                                    let _ = tx.send(Err(io::Error::new(
-                                        io::ErrorKind::UnexpectedEof,
-                                        "el fichero origen es más corto de lo esperado",
-                                    )));
-                                    break;
-                                }
-                                Ok(k) => {
-                                    blk.set_len(k);
-                                    left -= k as u64;
-                                    if tx.send(Ok(blk)).is_err() {
-                                        break; // el escritor terminó (cancelado o error)
-                                    }
-                                }
-                                Err(e) => {
-                                    let _ = tx.send(Err(e));
-                                    break;
-                                }
-                            }
-                        }
-                    });
-
-                    // Escritor (este hilo)
-                    for msg in rx.iter() {
-                        match msg {
-                            Ok(mut blk) => {
-                                let r = self.write_block(
-                                    &mut dfile,
-                                    &mut blk,
-                                    align,
-                                    src,
-                                    dest,
-                                    src_size,
-                                    &mut padded,
-                                );
-                                let _ = free_tx.send(blk);
-                                match r {
-                                    Ok(true) => {}
-                                    Ok(false) => break,
-                                    Err(e) => {
-                                        result = Err(e);
-                                        break;
-                                    }
-                                }
-                            }
+                        );
+                        let _ = free_tx.send(blk);
+                        match r {
+                            Ok(true) => {}
+                            Ok(false) => break,
                             Err(e) => {
                                 result = Err(e);
                                 break;
                             }
                         }
                     }
-                    // desbloquea al lector si seguía esperando (bloque o hueco en el canal)
-                    drop(rx);
-                    drop(free_tx);
-                });
+                    Wait::Got(ReadMsg::Failed(e)) => {
+                        result = Err(e);
+                        break;
+                    }
+                    Wait::Got(ReadMsg::Opened(_)) => {}
+                    Wait::Abort => {
+                        abandoned = true;
+                        break;
+                    }
+                    Wait::TimedOut => {
+                        abandoned = true;
+                        result = Err(timed_out());
+                        break;
+                    }
+                    Wait::Closed => {
+                        result = Err(io::Error::other("la lectura se interrumpió"));
+                        break;
+                    }
+                }
             }
+        }
+        // desbloquea al lector si seguía esperando (orden, bloque o hueco en el canal)
+        drop(plan_tx);
+        drop(rx);
+        drop(free_tx);
+        if abandoned {
+            cancel_blocked_io(&reader);
+            self.stuck.push(reader);
+        } else {
+            let _ = reader.join();
         }
 
         // Si quedó incompleta, el fichero termina donde se dejó de escribir
@@ -1446,6 +1711,9 @@ impl<E: CopyEvents> Copier<E> {
                     result = Err(e);
                 }
             }
+        }
+        if result.is_ok() && done >= src_size {
+            self.stalls = 0;
         }
         result
     }
@@ -1732,9 +2000,19 @@ impl<E: CopyEvents> Copier<E> {
                     }
 
                     // gestión de copias no terminadas
+                    // En modo «disco con problemas» no se deja a medias un fichero saltado (parecería
+                    // copiado), salvo que se vaya a reintentar. Si el destino no llegó a abrirse,
+                    // lo que haya allí es de antes y no se toca.
+                    let discard_bad = copy_error
+                        && self.skip_bad_files
+                        && (self.current.next_action != CopyAction::Retry
+                            || self.cancel.load(Ordering::Relaxed));
+                    let keep_on_error =
+                        copy_error && !discard_bad && self.dont_delete_on_copy_error;
                     if unfinished
-                        && self.delete_unfinished_copies
-                        && !(copy_error && self.dont_delete_on_copy_error)
+                        && (self.delete_unfinished_copies || discard_bad)
+                        && !keep_on_error
+                        && (self.dest_opened || !self.skip_bad_files)
                     {
                         self.delete_dest_file();
                     }

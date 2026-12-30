@@ -13,6 +13,11 @@ pub fn config_file() -> PathBuf {
     data_dir().join("reinschrift.ini")
 }
 
+/// Lista de ficheros saltados en modo «disco con problemas».
+pub fn skipped_log_file() -> PathBuf {
+    data_dir().join("archivos-saltados.csv")
+}
+
 pub fn token_file() -> PathBuf {
     reinschrift_ipc::token_path()
 }

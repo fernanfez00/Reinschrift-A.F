@@ -1059,3 +1059,125 @@ fn large_file_is_copied_intact_with_large_blocks() {
     c.run();
     assert!(fs::read(t.p("dst/big.bin")).unwrap() == data);
 }
+
+/// Modo «disco con problemas»: una lectura colgada se salta sola y el resto se copia.
+/// El disco colgado se simula con una tubería con nombre que no entrega datos.
+#[cfg(unix)]
+mod bad_disk {
+    use reinschrift::common::CopyErrorAction;
+    use reinschrift::copier::{Copier, CopyErrorInfo, CopyEvents};
+    use reinschrift::lists::{BaseItem, BaseList};
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct Log(Vec<String>);
+    impl CopyEvents for Log {
+        fn on_copy_error(&mut self, _i: &CopyErrorInfo) -> CopyErrorAction {
+            panic!("en este modo no se debe preguntar");
+        }
+        fn on_generic_error(&mut self, _a: &str, _t: &std::path::Path, e: &str) {
+            self.0.push(e.to_string());
+        }
+    }
+
+    fn run(mid_read: bool) {
+        let dir = std::env::temp_dir().join(format!("rs_bad_{}_{mid_read}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (src, dst) = (dir.join("src"), dir.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        let fifo = src.join("a_malo.bin");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        std::fs::write(src.join("b_bueno.bin"), vec![7u8; 3_000_000]).unwrap();
+        if mid_read {
+            let p = fifo.clone();
+            std::thread::spawn(move || {
+                let mut w = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+                w.write_all(&[1u8; 100_000]).unwrap();
+                std::thread::sleep(Duration::from_secs(30));
+            });
+        }
+        let mut c = Copier::new(Log::default());
+        c.skip_bad_files = true;
+        c.read_timeout = Duration::from_millis(300);
+        let mut base = BaseList::new();
+        base.push(BaseItem::from_path(fifo));
+        base.push(BaseItem::from_path(src.join("b_bueno.bin")));
+        c.add_base_list(base, &dst);
+        c.file_list.items[0].src_size = 2_000_000;
+        let t = Instant::now();
+        let r = c.run();
+        assert!(!r.cancelled);
+        assert!(t.elapsed() < Duration::from_secs(10));
+        assert_eq!(
+            std::fs::read(dst.join("b_bueno.bin")).unwrap().len(),
+            3_000_000
+        );
+        assert!(!dst.join("a_malo.bin").exists());
+        assert!(c.events.0.iter().any(|e| e.contains("dejó de responder")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reintenta_sin_mezclar_con_el_destino_viejo_y_anota_los_saltados() {
+        struct Back(std::path::PathBuf);
+        impl CopyEvents for Back {
+            fn on_file_collision(
+                &mut self,
+                _i: &reinschrift::copier::CollisionInfo,
+            ) -> reinschrift::copier::CollisionDecision {
+                reinschrift::copier::CollisionDecision::new(
+                    reinschrift::common::CollisionAction::Overwrite,
+                )
+            }
+            fn on_generic_error(&mut self, _a: &str, _t: &std::path::Path, e: &str) {
+                if e.contains("retrying") && self.0.file_name().unwrap() == "vuelve" {
+                    std::fs::write(&self.0, b"NUEVO-CONTENIDO").unwrap();
+                }
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("rs_retry_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dst = dir.join("dst");
+        std::fs::create_dir_all(&dst).unwrap();
+        for (name, comes_back) in [("vuelve", true), ("perdido", false)] {
+            let src = dir.join(name);
+            std::fs::write(&src, b"NUEVO-CONTENIDO").unwrap();
+            std::fs::write(dst.join(name), b"viejo").unwrap();
+            let mut c = Copier::new(Back(src.clone()));
+            c.skip_bad_files = true;
+            c.bad_retries = 1;
+            c.error_retry_interval_ms = 1;
+            c.skip_log = Some(dir.join("saltados.csv"));
+            let mut base = BaseList::new();
+            base.push(BaseItem::from_path(src.clone()));
+            c.add_base_list(base, &dst);
+            std::fs::remove_file(&src).unwrap();
+            c.run();
+            let expected: &[u8] = if comes_back {
+                b"NUEVO-CONTENIDO"
+            } else {
+                b"viejo"
+            };
+            assert_eq!(std::fs::read(dst.join(name)).unwrap(), expected);
+        }
+        let log = std::fs::read_to_string(dir.join("saltados.csv")).unwrap();
+        assert!(log.contains("perdido") && !log.contains("vuelve"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn se_salta_si_no_abre() {
+        run(false);
+    }
+
+    #[test]
+    fn se_salta_si_se_congela_a_mitad() {
+        run(true);
+    }
+}

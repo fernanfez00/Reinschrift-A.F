@@ -32,6 +32,14 @@ herramienta de línea de comandos (`reinschrift.exe`).
   terminar, bloque de copia, atributos/permisos NTFS, patrones de renombrado, inicio con Windows.
 
 
+### Discos con problemas
+
+**Ajustes → Disco dañado** (activado por defecto; se aplica a las copias nuevas). Permite elegir reintentos, bloque
+de lectura, pausa automática, una sola copia a la vez y la lista CSV de saltados (`archivos-saltados.csv`). Un archivo que dé error de lectura, o que no entregue datos durante el tiempo elegido (20 s), se salta sin
+preguntar, se borra su copia incompleta y queda en el *Registro de errores*. Si la unidad se desconecta, la copia espera
+a que vuelva. Tras 5 archivos atascados seguidos se pone en pausa. No cubre cuelgues al listar carpetas ni al escribir
+en el destino.
+
 ### Diseño de la ventana
 
 Ventana compacta de 480 px con barra de título propia (icono, título, subtítulo con el resumen

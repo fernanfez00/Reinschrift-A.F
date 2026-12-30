@@ -37,6 +37,16 @@ pub struct Config {
     pub size_unit: SizeUnit,
     pub delete_unfinished_copies: bool,
     pub dont_delete_on_copy_error: bool,
+    /// Disco con problemas: saltar solo el fichero que falle o no responda.
+    pub skip_bad_files: bool,
+    /// Segundos sin datos antes de saltarlo.
+    pub read_timeout_secs: i32,
+    pub bad_disk_retries: i32,
+    pub bad_disk_block_kb: i32,
+    /// Ficheros atascados seguidos antes de pausar (0: nunca).
+    pub bad_disk_max_stalls: i32,
+    pub bad_disk_log: bool,
+    pub bad_disk_single_job: bool,
     pub priority: u32,
     pub language: String,
     pub copy_resume_no_age_verification: bool,
@@ -82,6 +92,13 @@ impl Default for Config {
             size_unit: SizeUnit::Auto,
             delete_unfinished_copies: true,
             dont_delete_on_copy_error: true,
+            skip_bad_files: true,
+            read_timeout_secs: crate::copier::DEFAULT_READ_TIMEOUT_SECS as i32,
+            bad_disk_retries: 1,
+            bad_disk_block_kb: 1024,
+            bad_disk_max_stalls: 5,
+            bad_disk_log: true,
+            bad_disk_single_job: false,
             priority: NORMAL_PRIORITY_CLASS,
             language: String::new(),
             copy_resume_no_age_verification: false,
@@ -236,6 +253,13 @@ impl Config {
             "SaveAttributesOnMove" => set_opt(&mut self.save_attributes_on_move, boolean()),
             "SizeUnit" => set_opt(&mut self.size_unit, int().and_then(unit_from_i32)),
             "DeleteUnfinishedCopies" => set_opt(&mut self.delete_unfinished_copies, boolean()),
+            "SkipBadFiles" => set_opt(&mut self.skip_bad_files, boolean()),
+            "ReadTimeoutSecs" => set_opt(&mut self.read_timeout_secs, int()),
+            "BadDiskRetries" => set_opt(&mut self.bad_disk_retries, int()),
+            "BadDiskBlockKB" => set_opt(&mut self.bad_disk_block_kb, int()),
+            "BadDiskMaxStalls" => set_opt(&mut self.bad_disk_max_stalls, int()),
+            "BadDiskLog" => set_opt(&mut self.bad_disk_log, boolean()),
+            "BadDiskSingleJob" => set_opt(&mut self.bad_disk_single_job, boolean()),
             "DontDeleteOnCopyError" => set_opt(&mut self.dont_delete_on_copy_error, boolean()),
             "Priority" => {
                 if let Ok(x) = v.parse::<u32>() {
@@ -328,6 +352,13 @@ impl Config {
             "DontDeleteOnCopyError",
             b(self.dont_delete_on_copy_error).into(),
         );
+        kv("SkipBadFiles", b(self.skip_bad_files).into());
+        kv("ReadTimeoutSecs", self.read_timeout_secs.to_string());
+        kv("BadDiskRetries", self.bad_disk_retries.to_string());
+        kv("BadDiskBlockKB", self.bad_disk_block_kb.to_string());
+        kv("BadDiskMaxStalls", self.bad_disk_max_stalls.to_string());
+        kv("BadDiskLog", b(self.bad_disk_log).into());
+        kv("BadDiskSingleJob", b(self.bad_disk_single_job).into());
         kv("Priority", self.priority.to_string());
         kv("Language", self.language.clone());
         kv(
@@ -392,6 +423,12 @@ impl Config {
         copier.copy_security = mode.copy_security;
         copier.delete_unfinished_copies = self.delete_unfinished_copies;
         copier.dont_delete_on_copy_error = self.dont_delete_on_copy_error;
+        copier.skip_bad_files = self.skip_bad_files;
+        copier.read_timeout =
+            std::time::Duration::from_secs(self.read_timeout_secs.clamp(5, 600) as u64);
+        copier.bad_retries = self.bad_disk_retries.clamp(0, 5) as u32;
+        copier.bad_block_size = self.bad_disk_block_kb.clamp(0, 4096) as usize * 1024;
+        copier.max_stalls = self.bad_disk_max_stalls.clamp(0, 100) as u32;
         copier.resume_no_age_verification = self.copy_resume_no_age_verification;
         copier.fast_free_space_check = self.fast_free_space_check;
         copier.rename_new_pattern = self.rename_new_pattern.clone();

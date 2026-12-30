@@ -60,6 +60,7 @@ enum Tab {
     General,
     Copy,
     Usb,
+    BadDisk,
     Shell,
 }
 
@@ -1351,6 +1352,7 @@ impl App {
                     ui.selectable_value(&mut dlg.tab, Tab::General, K::TabGeneral.tr(lang));
                     ui.selectable_value(&mut dlg.tab, Tab::Copy, K::TabCopy.tr(lang));
                     ui.selectable_value(&mut dlg.tab, Tab::Usb, K::TabUsb.tr(lang));
+                    ui.selectable_value(&mut dlg.tab, Tab::BadDisk, K::TabBadDisk.tr(lang));
                     ui.selectable_value(&mut dlg.tab, Tab::Shell, K::TabShell.tr(lang));
                 });
                 ui.separator();
@@ -1546,6 +1548,51 @@ impl App {
                             &mut d.cfg.copy_resume_no_age_verification,
                             K::ResumeNoAge.tr(lang),
                         );
+                    }
+                    Tab::BadDisk => {
+                        ui.checkbox(&mut d.cfg.skip_bad_files, K::BadDisk.tr(lang));
+                        ui.label(RichText::new(K::BadDiskHelp.tr(lang)).color(p.weak));
+                        ui.add_space(6.0);
+                        ui.add_enabled_ui(d.cfg.skip_bad_files, |ui| {
+                            egui::Grid::new("g_bad_disk")
+                                .num_columns(2)
+                                .spacing([16.0, 10.0])
+                                .show(ui, |ui| {
+                                    ui.label(K::ReadTimeout.tr(lang));
+                                    ui.add(
+                                        egui::DragValue::new(&mut d.cfg.read_timeout_secs)
+                                            .range(5..=600)
+                                            .suffix(" s"),
+                                    );
+                                    ui.end_row();
+                                    ui.label(K::BadRetries.tr(lang));
+                                    ui.add(
+                                        egui::DragValue::new(&mut d.cfg.bad_disk_retries)
+                                            .range(0..=5),
+                                    );
+                                    ui.end_row();
+                                    ui.label(K::BadBlock.tr(lang));
+                                    ui.add(
+                                        egui::DragValue::new(&mut d.cfg.bad_disk_block_kb)
+                                            .range(64..=4096)
+                                            .suffix(" KB"),
+                                    );
+                                    ui.end_row();
+                                    ui.label(K::BadStalls.tr(lang));
+                                    ui.add(
+                                        egui::DragValue::new(&mut d.cfg.bad_disk_max_stalls)
+                                            .range(0..=100),
+                                    );
+                                    ui.end_row();
+                                });
+                            ui.checkbox(&mut d.cfg.bad_disk_single_job, K::BadSingle.tr(lang));
+                            ui.checkbox(&mut d.cfg.bad_disk_log, K::BadLog.tr(lang));
+                            ui.label(
+                                RichText::new(crate::paths::skipped_log_file().to_string_lossy())
+                                    .small()
+                                    .color(p.weak),
+                            );
+                        });
                     }
                     Tab::Usb => {
                         ui.label(RichText::new(K::UsbTitle.tr(lang)).strong());

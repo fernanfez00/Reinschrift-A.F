@@ -177,6 +177,15 @@ strings! {
     LimitByDefault => "Activar el límite en las copias nuevas", "Enable the limit on new copies";
     CopyAttrs => "Copiar atributos", "Copy attributes";
     CopySecurity => "Copiar permisos NTFS", "Copy NTFS permissions";
+    TabBadDisk => "Disco dañado", "Failing drive";
+    BadDisk => "Saltar automáticamente los archivos que fallen", "Automatically skip files with errors";
+    BadRetries => "Reintentos antes de saltar", "Retries before skipping";
+    BadBlock => "Bloque de lectura máximo", "Maximum read block";
+    BadStalls => "Pausar tras archivos atascados seguidos (0 = nunca)", "Pause after consecutive stalled files (0 = never)";
+    BadSingle => "Una sola copia a la vez", "Only one copy at a time";
+    BadLog => "Guardar la lista de archivos saltados (CSV)", "Save the list of skipped files (CSV)";
+    BadDiskHelp => "No pregunta ni se detiene. Cada archivo saltado queda en el Registro de errores.", "Never asks or stops. Every skipped file is listed in the error log.";
+    ReadTimeout => "Saltar si no responde en", "Skip if no response for";
     DeleteUnfinished => "Borrar las copias incompletas al cancelar", "Delete unfinished copies on cancel";
     KeepOnError => "Conservar la copia parcial si hay un error", "Keep the partial copy on error";
     ResumeNoAge => "Al reanudar, no comprobar la fecha", "Do not check the date when resuming";

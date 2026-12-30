@@ -604,6 +604,9 @@ fn run_job(shared: Arc<Shared>, spec: JobSpec, w: WorkerCfg) {
     let mut copier = Copier::new(events);
     w.cfg.apply_to(&mut copier, spec.is_move);
     copier.action_names = w.actions.clone();
+    if w.cfg.bad_disk_log {
+        copier.skip_log = Some(crate::paths::skipped_log_file());
+    }
     copier.space_check_interval = Some(Duration::from_secs(10));
     copier.set_handles(shared.cancel.clone(), shared.pause.clone());
 
@@ -920,7 +923,12 @@ impl JobManager {
     /// una memoria flash se estorban y bajan la velocidad total. Los trabajos hacia otras
     /// unidades no se ven afectados.
     pub fn pump(&mut self, max_parallel: usize, w: &WorkerCfg) {
-        let mut free = max_parallel.max(1).saturating_sub(self.running());
+        let max_parallel = if w.cfg.skip_bad_files && w.cfg.bad_disk_single_job {
+            1
+        } else {
+            max_parallel.max(1)
+        };
+        let mut free = max_parallel.saturating_sub(self.running());
         if !self.jobs.iter().any(|j| !j.started) {
             self.usb_cache.clear();
             self.volume_cache.clear();
