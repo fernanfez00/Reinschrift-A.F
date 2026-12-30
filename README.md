@@ -235,7 +235,7 @@ El workflow `.github/workflows/build.yml` se ejecuta en cada *push*, *pull reque
 (pestaña **Actions → Build (Rust) → Run workflow**):
 
 1. `test`: `cargo fmt --check`, `clippy` y `cargo test` en Windows y Linux.
-2. `build-windows`: compila `reinschrift-gui.exe` y `reinschrift.exe` para x64 y x86 y sube un `.zip` como
+2. `build-windows`: compila `reinschrift-gui.exe` y `reinschrift.exe` para x64 y sube un `.zip` como
    *artifact* (con README, LICENSE, scripts del menú contextual).
 3. `release`: si subes una etiqueta `v*` (p. ej. `git tag v2.2.0 && git push --tags`) publica una *release*
    con los `.zip`.

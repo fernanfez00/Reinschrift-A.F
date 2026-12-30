@@ -250,6 +250,13 @@ strings! {
     CopiedOf => "copiados de", "copied of";
     CopiedDone => "copiados", "copied";
     FloatingWidget => "Widget flotante", "Floating widget";
+    FilesQueued => "Archivos en cola", "Files queued";
+    PauseAll => "Pausar todo", "Pause all";
+    ResumeAll => "Continuar todo", "Resume all";
+    CancelAll => "Cancelar todo", "Cancel all";
+    ConfirmCancel => "¿Seguro? Pulsa otra vez", "Sure? Press again";
+    LocalDisk => "Disco", "Disk";
+    SmartRam => "Búfer inteligente en RAM", "Smart RAM buffer";
     SavePending => "Guardar copias sin terminar en Documentos\\REVISAR PENDIENTES", "Save unfinished copies to Documents\\REVISAR PENDIENTES";
     StartedInTray => "Iniciado en la bandeja del sistema", "Started in the system tray";
     SortHint => "Ordenar: original, menor primero, mayor primero", "Sort: original, smallest first, largest first";

@@ -78,7 +78,7 @@ fn text_w(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 /// Botón pequeño de la barra de título (21 px de alto). `fill = None` => estilo secundario.
-fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Response {
+pub(super) fn title_button(ui: &mut Ui, label: &str, fill: Option<Color32>) -> egui::Response {
     let p = palette(ui.visuals().dark_mode);
     let w = text_w(ui, label, 11.0) + 16.0;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 21.0), Sense::click());
@@ -267,7 +267,7 @@ fn eta_for(bytes: i64, speed: f64) -> Option<Duration> {
     Some(Duration::from_secs_f64(bytes as f64 / speed))
 }
 
-fn hms_or_dash(d: Option<Duration>) -> String {
+pub(super) fn hms_or_dash(d: Option<Duration>) -> String {
     d.map(format_hms).unwrap_or_else(|| "--:--:--".into())
 }
 
@@ -278,7 +278,7 @@ fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Unidad común para escribir «64.85 / 190.73 MB».
-fn pair_str(done: i64, total: i64) -> String {
+pub(super) fn pair_str(done: i64, total: i64) -> String {
     let n = reinschrift::common::UnitNames::default();
     let unit = if total >= 1 << 30 {
         reinschrift::common::SizeUnit::GB
@@ -338,7 +338,7 @@ impl App {
                     auto_close: j.shared.auto_close.load(Ordering::Relaxed),
                     prompt: g.prompt.clone(),
                     pending: if heavy { g.pending.clone() } else { Vec::new() },
-                    speed_hist: if heavy {
+                    speed_hist: if heavy || self.settings.variant == 2 {
                         g.speed_hist.iter().copied().collect()
                     } else {
                         Vec::new()
@@ -734,64 +734,6 @@ impl App {
         self.controls(ui, v, actions);
     }
 
-    /// Una tarjeta por copia (hay una por unidad de destino). Al pulsarla, vista clásica.
-    fn grid_view(&mut self, ui: &mut Ui, views: &[View]) {
-        let p = palette(ui.visuals().dark_mode);
-        let mut open = None;
-        let width = (ui.available_width() - 8.0) / 2.0;
-        egui::ScrollArea::vertical()
-            .max_height(360.0)
-            .show(ui, |ui| {
-                for row in views.chunks(2) {
-                    ui.horizontal_top(|ui| {
-                        for v in row {
-                            let card = egui::Frame::new()
-                                .fill(p.card)
-                                .stroke(Stroke::new(1.0, p.card_stroke))
-                                .corner_radius(12)
-                                .inner_margin(Margin::same(8))
-                                .show(ui, |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.set_width(width - 18.0);
-                                        ui.add(
-                                            egui::Label::new(RichText::new(&v.dest_label).strong())
-                                                .truncate(),
-                                        );
-                                        ui.label(
-                                            RichText::new(format!("{:.0} %", v.frac * 100.0))
-                                                .size(24.0),
-                                        );
-                                        crate::theme::total_bar(ui, v.frac, p.card_stroke);
-                                        let line = if v.prompt.is_some() {
-                                            RichText::new(self.t(K::NeedsAnswer)).color(WARN)
-                                        } else {
-                                            RichText::new(speed_str(v.speed)).color(p.weak)
-                                        };
-                                        ui.label(line.size(12.0));
-                                    });
-                                });
-                            let rect = card.response.rect;
-                            crate::theme::decorate(
-                                ui.painter(),
-                                rect,
-                                12,
-                                crate::theme::Deco::Card,
-                            );
-                            let id = egui::Id::unique(("usb_card", v.id));
-                            if ui.interact(rect, id, Sense::click()).clicked() {
-                                open = Some(v.id);
-                            }
-                        }
-                    });
-                }
-            });
-        if let Some(id) = open {
-            self.selected = Some(id);
-            self.settings.variant = 0;
-            let _ = self.settings.save();
-        }
-    }
-
     fn main_view(&mut self, ui: &mut Ui) {
         let views = self.views();
 
@@ -826,7 +768,7 @@ impl App {
                     egui::vec2(crate::theme::gap(), crate::theme::gap());
                 if self.settings.variant == 2 {
                     self.staged_banner(ui);
-                    self.grid_view(ui, &views);
+                    self.grid_view(ui, &views, &mut actions);
                     return;
                 }
                 if views.len() > 1 {
@@ -849,6 +791,10 @@ impl App {
             self.drawer(ui, v, &mut actions);
         }
 
+        self.run_actions(actions);
+    }
+
+    fn run_actions(&mut self, actions: Vec<Action>) {
         for a in actions {
             match a {
                 Action::Cancel(id) => {
@@ -2193,7 +2139,7 @@ fn format_hms(d: Duration) -> String {
 }
 
 /// Recorta por el medio con «…» si no cabe.
-fn elide(s: &str, max: usize) -> String {
+pub(super) fn elide(s: &str, max: usize) -> String {
     let n = s.chars().count();
     if n <= max || max < 6 {
         return s.to_string();

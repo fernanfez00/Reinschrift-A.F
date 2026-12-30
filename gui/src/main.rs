@@ -4,6 +4,7 @@
 
 mod app;
 mod arke;
+mod drives;
 mod i18n;
 mod job;
 #[rustfmt::skip]
@@ -287,6 +288,7 @@ fn main() -> eframe::Result {
     }
 
     let lang = settings.lang();
+    let ram_on = settings.cfg.ram_boost;
     // Una orden "preparar" del menú contextual no necesita ventana; el arranque con Windows tampoco.
     let icon = egui::IconData {
         rgba: theme::app_icon_rgba(64),
@@ -332,6 +334,8 @@ fn main() -> eframe::Result {
                 i18n::K::TrayShow.tr(lang),
                 i18n::K::TrayExit.tr(lang),
                 i18n::K::FloatingWidget.tr(lang),
+                i18n::K::SmartRam.tr(lang),
+                ram_on,
                 Arc::new(move |ev| {
                     let _ = tray_tx.send(app::Event::Tray(ev));
                     if let Some(c) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {

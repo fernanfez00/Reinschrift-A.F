@@ -12,6 +12,7 @@ pub enum TrayEvent {
     Show,
     Exit,
     Widget,
+    Ram,
 }
 
 #[cfg(not(windows))]
@@ -24,8 +25,10 @@ mod other {
 
     impl Tray {
         pub fn set_tooltip(&self, _text: &str) {}
+        pub fn set_ram(&self, _on: bool) {}
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn create(
         _rgba: Vec<u8>,
         _size: u32,
@@ -33,6 +36,8 @@ mod other {
         _show: &str,
         _exit: &str,
         _widget: &str,
+        _ram: &str,
+        _ram_on: bool,
         _on_event: Arc<dyn Fn(TrayEvent) + Send + Sync>,
     ) -> Option<Tray> {
         None
@@ -43,7 +48,7 @@ mod other {
 mod win {
     use std::sync::Arc;
 
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     };
@@ -52,14 +57,20 @@ mod win {
 
     pub struct Tray {
         icon: TrayIcon,
+        ram_item: CheckMenuItem,
     }
 
     impl Tray {
         pub fn set_tooltip(&self, text: &str) {
             let _ = self.icon.set_tooltip(Some(text));
         }
+
+        pub fn set_ram(&self, on: bool) {
+            self.ram_item.set_checked(on);
+        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn create(
         rgba: Vec<u8>,
         size: u32,
@@ -67,6 +78,8 @@ mod win {
         show: &str,
         exit: &str,
         widget: &str,
+        ram: &str,
+        ram_on: bool,
         on_event: Arc<dyn Fn(TrayEvent) + Send + Sync>,
     ) -> Option<Tray> {
         let icon = Icon::from_rgba(rgba, size, size).ok()?;
@@ -76,11 +89,14 @@ mod win {
         menu.append(&show_item).ok()?;
         let widget_item = MenuItem::new(widget, true, None);
         menu.append(&widget_item).ok()?;
+        let ram_item = CheckMenuItem::new(ram, true, ram_on, None);
+        menu.append(&ram_item).ok()?;
         menu.append(&PredefinedMenuItem::separator()).ok()?;
         menu.append(&exit_item).ok()?;
         let (show_id, exit_id) = (show_item.id().clone(), exit_item.id().clone());
 
         let widget_id = widget_item.id().clone();
+        let ram_id = ram_item.id().clone();
 
         let cb = on_event.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
@@ -90,6 +106,8 @@ mod win {
                 cb(TrayEvent::Exit);
             } else if ev.id == widget_id {
                 cb(TrayEvent::Widget);
+            } else if ev.id == ram_id {
+                cb(TrayEvent::Ram);
             }
         })));
         let cb = on_event;
@@ -110,6 +128,6 @@ mod win {
             .with_icon(icon)
             .build()
             .ok()?;
-        Some(Tray { icon })
+        Some(Tray { icon, ram_item })
     }
 }

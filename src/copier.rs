@@ -24,6 +24,8 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::common::*;
 use crate::fsops;
 use crate::lists::*;
+use crate::prefetch::{Loaded, Prefetch, BATCH_BYTES, BATCH_FILES};
+use crate::ram;
 use crate::usb::{
     block_size_for, round_up, Block, UsbMode, DEFAULT_BLOCK_KB, DEFAULT_QUEUE_DEPTH, IO_ALIGN,
 };
@@ -438,6 +440,10 @@ pub struct Copier<E: CopyEvents> {
     pub usb_unbuffered: bool,
     /// Vaciar la caché al terminar cada fichero (si la escritura no es directa).
     pub usb_flush: bool,
+    /// Alargar la cola entre lector y escritor según la RAM libre (véase [`crate::ram`]).
+    pub ram_boost: bool,
+    /// Tanda de ficheros pequeños que se está cargando en RAM.
+    prefetch: Option<Prefetch>,
     /// Resultado de la detección de USB por volumen (modo automático).
     usb_cache: HashMap<String, bool>,
     sort_order: SortOrder,
@@ -524,6 +530,8 @@ impl<E: CopyEvents> Copier<E> {
             usb_queue_depth: DEFAULT_QUEUE_DEPTH as usize,
             usb_unbuffered: true,
             usb_flush: true,
+            ram_boost: false,
+            prefetch: None,
             usb_cache: HashMap::new(),
             sort_order: SortOrder::Original,
             unflushed: Vec::new(),
@@ -1504,6 +1512,14 @@ impl<E: CopyEvents> Copier<E> {
         self.dest_opened = false;
         self.wait_stuck_readers();
 
+        // pequeños por tandas: si ya está en RAM, solo queda escribirlo
+        let batched = self.ram_boost && !self.skip_bad_files && !resume;
+        if batched && src_size > 0 && src_size <= SMALL_FILE {
+            if let Some(loaded) = self.take_prefetched(src, src_size) {
+                return self.write_prefetched(src, dest, src_size, loaded, usb);
+            }
+        }
+
         let depth = if usb {
             self.usb_queue_depth.max(1)
         } else if self.buffer_size >= 64 * 1024 && src_size as u64 >= LARGE_FILE {
@@ -1511,6 +1527,20 @@ impl<E: CopyEvents> Copier<E> {
         } else {
             MAX_WAITING_IO
         };
+        // búfer inteligente: más bloques en vuelo si sobra memoria (no con un disco dañado)
+        let reserved = if self.ram_boost && !self.skip_bad_files {
+            let block = if usb {
+                self.usb_block_size
+            } else if self.buffer_size >= 64 * 1024 && src_size as u64 >= LARGE_FILE {
+                self.buffer_size.max(LARGE_BLOCK)
+            } else {
+                self.buffer_size.max(4096)
+            };
+            ram::reserve(src_size.max(0) as u64, round_up(block))
+        } else {
+            None
+        };
+        let depth = reserved.as_ref().map_or(depth, |r| r.blocks().max(depth));
         // Todo acceso al origen va en otro hilo: así una lectura colgada no detiene al copiador.
         let (tx, rx) = sync_channel::<ReadMsg>(depth);
         let (plan_tx, plan_rx) = sync_channel::<ReadPlan>(1);
@@ -1693,29 +1723,112 @@ impl<E: CopyEvents> Copier<E> {
         }
 
         if result.is_ok() {
-            // copiar la fecha de modificación
-            if let Some(t) = src_modified {
-                if let Err(e) = dfile.set_modified(t) {
-                    let a = self.action_names.update_time.clone();
-                    self.generic_error(&a, dest, &e.to_string());
-                }
-            }
-            // vaciar cachés para que quitar la memoria después sea seguro
-            if usb && self.usb_flush {
-                if small && self.defer_flush {
-                    self.unflushed.push((dest.to_path_buf(), dfile));
-                    if self.unflushed.len() >= FLUSH_BATCH {
-                        self.flush_pending_files();
-                    }
-                } else if let Err(e) = dfile.sync_all() {
-                    result = Err(e);
-                }
-            }
+            result = self.finish_file(dest, dfile, src_modified, usb, small);
         }
         if result.is_ok() && done >= src_size {
             self.stalls = 0;
         }
         result
+    }
+
+    /// El contenido de `src` desde la tanda en curso, o empezando una nueva en él.
+    fn take_prefetched(&mut self, src: &Path, src_size: i64) -> Option<Loaded> {
+        if !self.prefetch.as_ref().is_some_and(|p| p.contains(src)) {
+            self.prefetch = None;
+            self.prefetch = self.start_batch(src);
+        }
+        let batch = self.prefetch.as_mut()?;
+        let loaded = batch.take(src, &self.cancel);
+        if batch.is_empty() {
+            self.prefetch = None;
+        }
+        loaded.filter(|(_, data)| data.len() as i64 == src_size)
+    }
+
+    /// Carga los pequeños seguidos de la cola, empezando por `first`.
+    fn start_batch(&self, first: &Path) -> Option<Prefetch> {
+        let reserved = ram::reserve(BATCH_BYTES as u64, 1024 * 1024)?;
+        let budget = reserved.blocks() * 1024 * 1024;
+        let mut bytes = 0usize;
+        let files: Vec<(PathBuf, usize)> = self
+            .file_list
+            .items
+            .iter()
+            .filter(|f| !f.held)
+            .take_while(|f| f.src_size <= SMALL_FILE)
+            .filter(|f| f.src_size > 0)
+            .take(BATCH_FILES)
+            .take_while(|f| {
+                bytes += f.src_size as usize;
+                bytes <= budget
+            })
+            .map(|f| (self.src_full(f), f.src_size as usize))
+            .collect();
+        // con uno solo no se gana nada
+        if files.len() < 2 || files[0].0 != first {
+            return None;
+        }
+        Some(Prefetch::start(files, Some(reserved)))
+    }
+
+    /// Escribe un fichero pequeño que ya está en RAM.
+    fn write_prefetched(
+        &mut self,
+        src: &Path,
+        dest: &Path,
+        src_size: i64,
+        (modified, mut data): Loaded,
+        usb: bool,
+    ) -> io::Result<()> {
+        let _ = fsops::clear_attributes(dest);
+        let mut dfile = fsops::open_or_replace_dest(dest, false)?;
+        self.dest_opened = true;
+        let mut padded = false;
+        if let Err(e) = self.write_block(
+            &mut dfile,
+            &mut data,
+            false,
+            src,
+            dest,
+            src_size,
+            &mut padded,
+        ) {
+            let _ = dfile.set_len(self.current.copied_size as u64);
+            return Err(e);
+        }
+        self.finish_file(dest, dfile, modified, usb, true)?;
+        self.stalls = 0;
+        Ok(())
+    }
+
+    /// Fecha y vaciado de caché de un fichero recién copiado.
+    fn finish_file(
+        &mut self,
+        dest: &Path,
+        dfile: File,
+        modified: Option<SystemTime>,
+        usb: bool,
+        small: bool,
+    ) -> io::Result<()> {
+        // copiar la fecha de modificación
+        if let Some(t) = modified {
+            if let Err(e) = dfile.set_modified(t) {
+                let a = self.action_names.update_time.clone();
+                self.generic_error(&a, dest, &e.to_string());
+            }
+        }
+        // vaciar cachés para que quitar la memoria después sea seguro
+        if usb && self.usb_flush {
+            if small && self.defer_flush {
+                self.unflushed.push((dest.to_path_buf(), dfile));
+                if self.unflushed.len() >= FLUSH_BATCH {
+                    self.flush_pending_files();
+                }
+            } else {
+                dfile.sync_all()?;
+            }
+        }
+        Ok(())
     }
 
     fn flush_pending_files(&mut self) {
@@ -2035,6 +2148,7 @@ impl<E: CopyEvents> Copier<E> {
             self.delete_src_dirs();
         }
 
+        self.prefetch = None;
         self.flush_pending_files();
 
         RunSummary {

@@ -64,6 +64,8 @@ pub struct Config {
     pub usb_flush: bool,
     /// Una sola copia a la vez por cada unidad USB de destino (la aplica la interfaz).
     pub usb_single_job: bool,
+    /// Búfer inteligente en RAM.
+    pub ram_boost: bool,
     /// Claves no usadas por el motor (se conservan al guardar).
     pub extra: BTreeMap<String, String>,
 }
@@ -110,6 +112,7 @@ impl Default for Config {
             usb_unbuffered: true,
             usb_flush: true,
             usb_single_job: true,
+            ram_boost: false,
             extra: BTreeMap::new(),
         }
     }
@@ -286,6 +289,7 @@ impl Config {
             "UsbUnbuffered" => set_opt(&mut self.usb_unbuffered, boolean()),
             "UsbFlush" => set_opt(&mut self.usb_flush, boolean()),
             "UsbSingleJob" => set_opt(&mut self.usb_single_job, boolean()),
+            "SmartRamBuffer" => set_opt(&mut self.ram_boost, boolean()),
             other => {
                 self.extra.insert(other.to_string(), v.to_string());
             }
@@ -373,6 +377,7 @@ impl Config {
         kv("UsbUnbuffered", b(self.usb_unbuffered).into());
         kv("UsbFlush", b(self.usb_flush).into());
         kv("UsbSingleJob", b(self.usb_single_job).into());
+        kv("SmartRamBuffer", b(self.ram_boost).into());
         for (k, v) in &self.extra {
             kv(k, v.clone());
         }
@@ -442,6 +447,7 @@ impl Config {
         copier.usb_queue_depth = self.usb_queue_depth.clamp(1, 32) as usize;
         copier.usb_unbuffered = self.usb_unbuffered;
         copier.usb_flush = self.usb_flush;
+        copier.ram_boost = self.ram_boost;
     }
 }
 

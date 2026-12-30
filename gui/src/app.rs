@@ -26,6 +26,7 @@ use reinschrift::space::shortage;
 use reinschrift::usb::UsbMode;
 
 mod detail;
+mod grid;
 use reinschrift_ipc::{Flags, Mode, Msg};
 
 /// Eventos que llegan desde otros hilos (IPC y bandeja).
@@ -162,6 +163,9 @@ pub struct App {
     collapsed: HashSet<u64>,
     /// Alto del contenido de la vista principal (para ajustar la ventana).
     content_h: f32,
+    drives: crate::drives::Drives,
+    /// Primera pulsación de «Cancelar todo».
+    cancel_armed: Option<Instant>,
     applied_size: Option<egui::Vec2>,
     sys: SysInfo,
     last_sys: Instant,
@@ -387,6 +391,8 @@ impl App {
             tabs: HashMap::new(),
             collapsed: HashSet::new(),
             content_h: 0.0,
+            drives: Default::default(),
+            cancel_armed: None,
             applied_size: None,
             sys: SysInfo::default(),
             last_sys: Instant::now() - Duration::from_secs(5),
@@ -703,6 +709,7 @@ impl App {
                 Event::Tray(TrayEvent::Show) => self.show_window(ctx),
                 Event::Tray(TrayEvent::Exit) => self.request_exit(ctx),
                 Event::Tray(TrayEvent::Widget) => self.set_widget(!self.settings.widget),
+                Event::Tray(TrayEvent::Ram) => self.set_ram_boost(!self.settings.cfg.ram_boost),
             }
         }
 
@@ -885,6 +892,17 @@ impl App {
         // que el diálogo de ajustes, si está abierto, no lo deshaga al guardar
         if let Some(d) = &mut self.settings_dlg {
             d.draft.widget = on;
+        }
+    }
+
+    fn set_ram_boost(&mut self, on: bool) {
+        self.settings.cfg.ram_boost = on;
+        let _ = self.settings.save();
+        if let Some(d) = &mut self.settings_dlg {
+            d.draft.cfg.ram_boost = on;
+        }
+        if let Some(t) = &self.tray {
+            t.set_ram(on);
         }
     }
 
@@ -1438,6 +1456,7 @@ impl App {
                         ui.checkbox(&mut d.keep_in_tray, K::MinimizeToTray.tr(lang));
                         ui.checkbox(&mut d.widget, K::FloatingWidget.tr(lang));
                         ui.checkbox(&mut d.save_pending, K::SavePending.tr(lang));
+                        ui.checkbox(&mut d.cfg.ram_boost, K::SmartRam.tr(lang));
                         ui.checkbox(&mut d.native_frame, K::NativeFrame.tr(lang));
                         if cfg!(windows) {
                             ui.checkbox(&mut dlg.autostart, K::StartWithWindows.tr(lang));
@@ -1800,6 +1819,9 @@ impl App {
             );
             self.lang = self.settings.lang();
             theme::apply(ctx, self.settings.theme);
+            if let Some(t) = &self.tray {
+                t.set_ram(self.settings.cfg.ram_boost);
+            }
             if let Err(e) = self.settings.save() {
                 let m = fill(self.t(K::ToastFail), &e.to_string());
                 self.toast(m, DANGER);
