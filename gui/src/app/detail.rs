@@ -709,6 +709,19 @@ impl App {
                             let _ = self.settings.save();
                         }
                     }
+                    // interruptor del búfer, a la vista en las tres vistas
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let on = self.settings.cfg.ram_boost;
+                        let (label, fill) = if on {
+                            (K::SmartRamOn, Some(accent()))
+                        } else {
+                            (K::SmartRamOff, None)
+                        };
+                        let button = title_button(ui, self.t(label), fill);
+                        if button.on_hover_text(self.t(K::SmartRam)).clicked() {
+                            self.set_ram_boost(!on);
+                        }
+                    });
                 });
             });
     }
@@ -744,7 +757,12 @@ impl App {
                     ui.spacing_mut().item_spacing =
                         egui::vec2(crate::theme::gap(), crate::theme::gap());
                     self.staged_banner(ui);
-                    self.empty_state(ui);
+                    if self.settings.variant == 2 {
+                        // sin copias: las memorias conectadas y la barra de la RAM
+                        self.grid_view(ui, &[], &mut Vec::new());
+                    } else {
+                        self.empty_state(ui);
+                    }
                 });
             return;
         }

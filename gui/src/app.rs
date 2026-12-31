@@ -1463,6 +1463,8 @@ impl App {
                         }
                     }
                     Tab::Copy => {
+                        ui.checkbox(&mut d.cfg.ram_boost, K::SmartRam.tr(lang));
+                        ui.add_space(6.0);
                         egui::Grid::new("g_copy")
                             .num_columns(2)
                             .spacing([16.0, 10.0])

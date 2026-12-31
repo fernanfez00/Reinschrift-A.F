@@ -8,6 +8,7 @@ use eframe::egui::{self, Align, Color32, Layout, Margin, RichText, Sense, Stroke
 
 use super::detail::{elide, hms_or_dash, pair_str, title_button};
 use super::*;
+use crate::drives::DriveInfo;
 use crate::theme::{accent, paint_icon, sparkline, Icon};
 
 /// Alto máximo de la lista antes de desplazarse.
@@ -46,6 +47,8 @@ impl App {
         self.drives
             .refresh(views.iter().map(|v| v.dest.clone()).collect());
         let mut open = None;
+        // las unidades se consultan en otro hilo: repintar para ver las recién conectadas
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
         egui::ScrollArea::vertical()
             .max_height(LIST_H)
             .min_scrolled_height(LIST_H)
@@ -55,6 +58,12 @@ impl App {
                         open = Some(v.id);
                     }
                 }
+                // memorias conectadas sin copia: a la vista, en espera
+                for (root, name, d) in self.drives.units() {
+                    if !views.iter().any(|v| v.dest.starts_with(&root)) {
+                        self.idle_card(ui, &name, d);
+                    }
+                }
             });
         self.grid_toolbar(ui, views, actions);
         if let Some(id) = open {
@@ -62,6 +71,31 @@ impl App {
             self.settings.variant = 0;
             let _ = self.settings.save();
         }
+    }
+
+    /// Tarjeta de una memoria sin copia.
+    fn idle_card(&self, ui: &mut Ui, name: &str, d: DriveInfo) {
+        let p = palette(ui.visuals().dark_mode);
+        egui::Frame::new()
+            .fill(p.card)
+            .stroke(Stroke::new(1.0, p.card_stroke))
+            .corner_radius(8)
+            .inner_margin(Margin::symmetric(9, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (icon, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), Sense::hover());
+                    paint_icon(ui.painter(), icon.center(), Icon::Drive, p.weak);
+                    ui.label(RichText::new(format!("{name} • USB")).size(12.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let used = pair_str(d.total - d.free, d.total);
+                        ui.label(RichText::new(used).size(10.5).color(p.weak));
+                    });
+                });
+                let used = (d.total - d.free) as f32 / d.total.max(1) as f32;
+                let width = ui.available_width();
+                labeled_bar(ui, width, used, self.t(K::StatusWaiting), p.track);
+            });
     }
 
     /// Tarjeta de una copia. `true` si se pulsó su nombre (abrir en la vista clásica).

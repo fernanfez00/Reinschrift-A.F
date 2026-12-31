@@ -256,6 +256,8 @@ strings! {
     CancelAll => "Cancelar todo", "Cancel all";
     ConfirmCancel => "¿Seguro? Pulsa otra vez", "Sure? Press again";
     LocalDisk => "Disco", "Disk";
+    SmartRamOn => "Búfer RAM: activado", "RAM buffer: on";
+    SmartRamOff => "Búfer RAM: desactivado", "RAM buffer: off";
     SmartRam => "Búfer inteligente en RAM", "Smart RAM buffer";
     SavePending => "Guardar copias sin terminar en Documentos\\REVISAR PENDIENTES", "Save unfinished copies to Documents\\REVISAR PENDIENTES";
     StartedInTray => "Iniciado en la bandeja del sistema", "Started in the system tray";
