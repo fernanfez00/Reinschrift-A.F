@@ -98,7 +98,11 @@ fn plan(total: usize, used: usize, len: u64, block: usize) -> usize {
     let fits = total.saturating_sub(used) / block;
     let needed = len.div_ceil(block as u64);
     let blocks = needed.min(fits as u64) as usize;
-    if blocks < 2 { 0 } else { blocks }
+    if blocks < 2 {
+        0
+    } else {
+        blocks
+    }
 }
 
 #[cfg(windows)]

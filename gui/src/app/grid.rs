@@ -101,11 +101,7 @@ impl App {
                             };
                             let mut head = name.clone();
                             if let Some(d) = info {
-                                let kind = if d.usb {
-                                    "USB"
-                                } else {
-                                    self.t(K::LocalDisk)
-                                };
+                                let kind = if d.usb { "USB" } else { self.t(K::LocalDisk) };
                                 head = format!("{head} • {kind}");
                             }
                             if self.settings.cfg.ram_boost {
